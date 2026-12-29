@@ -88,7 +88,7 @@ print(maps[47].map_id, maps[47].split, maps[47].curriculum)  # 47 test False
 | 47-51 | Test | Final results and tournaments |
 
 Every map is 20 units wide and 10 high. `marl_bgs.load_tdm_scenario(n)` loads
-one of eight hand-made end-game starts ([game_rules.md](game_rules.md)).
+one of the eight endgame scenarios ([game_rules.md](game_rules.md)).
 
 **Watch Out:** never train or tune on test maps 47-51 or on the eight scenarios.
 

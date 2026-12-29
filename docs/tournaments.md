@@ -2,7 +2,7 @@
 
 Compare any set of methods in a round robin on held-out maps, scored by point margin
 and Elo. A recurring official tournament applies the same protocol to submissions
-([Enter the Leaderboard](#enter-the-leaderboard)).
+trained within an equal compute budget ([Enter the Leaderboard](#enter-the-leaderboard)).
 
 Website: https://marl-battlegrounds.com/#round-robin
 

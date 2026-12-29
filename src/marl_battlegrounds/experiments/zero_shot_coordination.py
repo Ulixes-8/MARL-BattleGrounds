@@ -7,7 +7,7 @@ field=season_0_local models_dir=/path/models to use local actor folders.
 
 A team trained by self-play learns habits that only its own teammates share,
 for example who starts a fight or where the healer stands. This stage checks
-whether those habits break when one teammate is a stranger:
+whether those habits break when one teammate is unfamiliar:
 
 1. Load each method once with marl_bgs.load_method.
 2. Build the teams with marl_bgs.team. The host team (recurrent IPPO by

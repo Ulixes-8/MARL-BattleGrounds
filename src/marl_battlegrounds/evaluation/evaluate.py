@@ -2245,7 +2245,7 @@ def evaluate_scenarios(
         opponents: list[System | Policy] = []
         for identifier in scenario_ids:
             if opponent is None:
-                # Each scenario keeps the opponent that its winning line was found on.
+                # Each scenario keeps the opponent that its solution was found against.
                 own = "tdm-beta" if identifier in TDM_BETA_SCENARIO_IDS else "tdm-alpha"
                 with without_deprecated_policy_warnings():
                     opponents.append(load_method(own))

@@ -109,7 +109,8 @@ for scenario_id in range(1, 9):
     print(marl_bgs.load_tdm_scenario(scenario_id).notes.splitlines()[0])
 ```
 
-Eight hand-made end-games, such as "Be your teammate's moving cover". Each starts a few
+Eight challenging endgame scenarios, such as "Be your teammate's moving cover", each
+with a verified solution. Each starts a few
 points from 20 and 5 ticks from the limit (Scenario 3: 10), some champions already fallen.
 Score a method on them with `evaluate_scenarios` ([evaluation.md](evaluation.md)).
 

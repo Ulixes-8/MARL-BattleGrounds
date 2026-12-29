@@ -21,9 +21,9 @@ distinct abilities that synergize with allies and counter enemies. They also ten
 to be fast and simple, like SMAX, or rich and costly, like Dota 2. MARL-BGs fills
 both gaps: rich team play between specialists, with fast, cheap experiments on one GPU.
 
-Two teams of up to five agents fight on 52 hand-designed maps. Each agent is
-a Mage, Warrior, Hunter, Rogue or Priest, classes inspired by World of
-Warcraft®.
+Two teams of up to five agents from five specialist classes fight on 52
+hand-designed maps. The classes, Mage, Warrior, Hunter, Rogue and Priest, are
+inspired by World of Warcraft®.
 
 - **Bring any method.** Use plain JAX `reset` and `step`, or start from nine
   built-in learners.

@@ -122,9 +122,9 @@ Your trained (focal) team plays slots 0-3 and a partner it may never have met pl
 slot 4. [`cross_play_and_zsc.py`](../examples/evaluate/cross_play_and_zsc.py) plays every
 focal, partner and opponent combination with paired spawns and saves `games.csv`.
 
-To see what a stranger costs, choose one as strong as the agent it replaces: pick a run whose own team
+To see what an unfamiliar teammate costs, choose one as strong as the agent it replaces: pick a run whose own team
 has about the same point margin. Then play the team with and without it from the same seed, maps, spawn
-ends and opponents, and compare game by game. Otherwise you may measure a weaker player, not a stranger.
+ends and opponents, and compare game by game. Otherwise you may measure a weaker player, not an unfamiliar one.
 
 **Watch Out:** its "familiar" and "held out" labels are what you declare, not a
 check of training history. A few short games do not prove zero-shot coordination.
@@ -136,8 +136,8 @@ check of training history. A few short games do not prove zero-shot coordination
 print(result.table("episodes"))
 ```
 
-Eight hand-made end-game puzzles start from exact states: positions, health,
-scores, cooldowns and the tick. Your method is Team A against the scenario's own
+Eight challenging endgame scenarios, each with a verified solution, start from exact
+states: positions, health, scores, cooldowns and the tick. Your method is Team A against the scenario's own
 opponent unless you pass `opponent=`. Each trial starts fresh from that state.
 `load_tdm_scenario(1).notes` explains one; `evaluate_episodes` plays your own starts.
 

@@ -8,7 +8,7 @@ precomputed corner-graph navigation.
 Deprecated for new work: ``tdm-alpha``, ``tdm-beta`` and ``tdm-gamma`` (in
 ``alpha.py``, ``beta.py`` and ``gamma.py``). Do not choose them for new
 experiments; they remain unchanged only to reproduce earlier experiments and
-the eight packaged scenarios (whose verified winning lines play against
+the eight packaged scenarios (whose verified solutions play against
 ``tdm-alpha`` and ``tdm-beta``). Kept free of eager imports so importing one
 bot does not pull in others.
 """

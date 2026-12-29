@@ -4,7 +4,7 @@ Deprecated for new work: do not choose ``"tdm-beta"`` for new experiments. Use
 ``"tdm-beta-v2"`` instead (or one of ``"tdm-alpha-v2"``, ``"tdm-gamma-v2"`` and
 ``"tdm-delta"`` in ``fast_bots.py``), which find their way around obstacles
 better. ``"tdm-beta"`` remains unchanged only to reproduce earlier experiments
-and the packaged scenarios whose verified winning lines play against it.
+and the packaged scenarios whose verified solutions play against it.
 
 BETA's Rogues pursue a visible living Priest first, otherwise a Mage, otherwise
 a Hunter. The movement helper checks observed stationary bodies and wall ends.

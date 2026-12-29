@@ -78,7 +78,7 @@ TABLE_MEASURES = (
     ("team_a_kills", 1, "Kills, per 100 ticks"),
     ("team_a_deaths", 1, "Deaths, per 100 ticks"),
 )
-# Each scenario's key step: who does what to whom in its winning line.
+# Each scenario's key step: who does what to whom in its solution.
 KEY_STEPS = (
     ("Hunter", "Freezing Trap", "Priest"),
     ("Warrior", "Charge", "Rogue"),
@@ -663,7 +663,7 @@ def scenario_targets(results: Path) -> Tables:
     dict of str to table
         All numbers are percentages of games in which something happened at least
         once, averaged over a method's ten runs. ``scenario-key-steps``: the key step
-        of each scenario's winning line, with the lowest and the highest run.
+        of each scenario's solution, with the lowest and the highest run.
         ``scenario-targets``: whom the Warrior, Hunter and Rogue use their Ultimates
         on and whom the Priest heals. ``scenario-actions``: every aimed ability, kill
         and death. Rows that no method reaches in half a percent of its games are

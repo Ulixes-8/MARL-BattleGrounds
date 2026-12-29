@@ -393,7 +393,7 @@ def without_deprecated_policy_warnings() -> Generator[None]:
     -----
     Intended for internal callers that legitimately load deprecated built-in
     controllers on behalf of the benchmark, such as resuming saved historical
-    runs or playing the packaged scenarios whose verified winning lines run
+    runs or playing the packaged scenarios whose verified solutions run
     against ``"tdm-alpha"`` and ``"tdm-beta"``. Nested scopes restore the prior
     suppression state on normal or exceptional exit.
     """
@@ -488,7 +488,7 @@ def policy(name: str) -> Policy:
         ``"tdm-beta"`` (use ``"tdm-beta-v2"``) and ``"tdm-gamma"`` (use
         ``"tdm-gamma-v2"``). Do not choose these three for new work; they
         remain only to reproduce earlier experiments and the eight packaged
-        scenarios (whose verified winning lines play against ``"tdm-alpha"``
+        scenarios (whose verified solutions play against ``"tdm-alpha"``
         and ``"tdm-beta"``).
 
     Returns

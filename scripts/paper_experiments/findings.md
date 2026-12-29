@@ -9,8 +9,7 @@ results and limits. The result tables sit in [`results/`](results/).
 endgame scenarios? The field is the six tuned baselines, trained to about 250
 million game steps, and the three scripted systems. Random, which plays random
 legal actions, also plays as a reference: it is not a member of the field. Every
-scenario is a nearly lost endgame position with at least one verified winning
-line.
+scenario is a nearly lost endgame position with at least one verified solution.
 
 **Method.** Each system plays Team A, 256 games per scenario, against the
 scenario's own scripted opponent: TDM-Beta in scenarios 3, 5 and 8 and
@@ -275,7 +274,7 @@ rounds differently there; the committed example is version 1.0.4's output on the
 ## Zero-Shot Coordination With Recurrent IPPO
 
 **Question.** How well does the Season 0 winner, recurrent IPPO, play with a
-teammate it never trained with, and what makes a stranger a good fit?
+teammate it never trained with, and what makes an unfamiliar teammate a good fit?
 
 **Method.** The `zero_shot_coordination` stage builds 31 teams with
 `marl_bgs.team`: recurrent IPPO alone, and recurrent IPPO with one class at a
@@ -283,7 +282,7 @@ time (Mage, Warrior, Hunter, Rogue or Priest) played by the same class's agent
 from another Season 0 method (PQN-VDN, recurrent MAPPO, QMIX, feedforward IPPO
 or feedforward MAPPO) or by Random, which plays random legal actions and marks
 the floor. Every method only ever had copies of itself as teammates in
-training, so every newcomer is a true stranger. Each
+training, so every newcomer is truly unfamiliar. Each
 team plays every member of the Season 0 field with `marl_bgs.evaluate`: 200
 games per opponent on maps 47 to 51, spawn ends exchanged within each pair,
 full metrics, and the same seed for every team, so game N of every team starts
@@ -291,15 +290,15 @@ from the same opponent, map, spawn end and seed. The games themselves differ,
 because a different agent plays. The `zero_shot_coordination_analysis` stage
 compares each team with recurrent IPPO alone game start by game start, and
 resamples whole seed pairs within each opponent for 95% intervals. Slot value
-kept places each stranger between recurrent IPPO's own agent (1) and Random
+kept places each newcomer between recurrent IPPO's own agent (1) and Random
 (0) by point margin, with an interval from the same draws. Fit drivers asks
 which measure's change follows the cost within each class: the rank
-correlation over the five strangers in each class, averaged over the classes,
+correlation over the five newcomers in each class, averaged over the classes,
 with an exact permutation test. Home spacing reads the Season 0 tournament,
 replayed with full metrics by the `tournament_analysis` stage, through the
 same `results.system_metrics` call: how far each class stands from its own
 teammates in its own team's games. Distance beyond home is how much farther a
-stranger stands from recurrent IPPO's agents than that.
+newcomer stands from recurrent IPPO's agents than that.
 
 ```bash
 XLA_PYTHON_CLIENT_PREALLOCATE=false XLA_FLAGS=--xla_gpu_deterministic_ops=true \
@@ -320,12 +319,12 @@ of 200 games with full metrics on average, loading and compiling included),
 and 3.0 GB on disk. The analysis takes about 37 seconds on the CPU, home
 spacing included.
 
-**Results.** Slot value kept, by the stranger's method and class, with 95%
+**Results.** Slot value kept, by the newcomer's method and class, with 95%
 intervals of about ±0.02 (Mage) to ±0.06 (Rogue); recurrent IPPO alone scores
 +4.42 points per game against the nine members. The last column is each
 method's mean change in point margin per game over its five classes.
 
-| Stranger (Season 0 Elo) | Mage | Warrior | Hunter | Rogue | Priest | Mean Change |
+| Unfamiliar Teammate (Season 0 Elo) | Mage | Warrior | Hunter | Rogue | Priest | Mean Change |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Recurrent MAPPO (1,304) | 0.91 | 0.89 | 0.90 | 0.96 | 0.83 | −1.17 |
 | QMIX (1,300) | 0.81 | 0.83 | 0.71 | 0.61 | 0.90 | −2.07 |
@@ -336,18 +335,18 @@ method's mean change in point margin per game over its five classes.
 
 **Findings.**
 
-1. **Strangers cost points, and some break the team.** 24 of the 25 learned
-   strangers lower the margin, with 95% intervals entirely below zero (−0.8 to
+1. **Unfamiliar teammates cost points, and some break the team.** 24 of the 25
+   learned ones lower the margin, with 95% intervals entirely below zero (−0.8 to
    −7.2 points per game), and keep 54-91% of the slot's value; recurrent
    MAPPO's Rogue is within noise of no cost (0.96). A Mage from PQN-VDN or
    either feedforward method, or feedforward MAPPO's Priest, turns the Season 0
    winner into a team that loses more games than it wins (499-602-699,
    468-518-814, 500-603-697, 682-342-776). The cost holds across
-   opponents: 44 of the 45 learned strangers' mean changes against single
+   opponents: 44 of the 45 learned newcomers' mean changes against single
    opponents are below zero.
 2. **The Mage and Priest slots matter most.** A random Mage or Priest costs
    16.9 and 14.5 points per game, a random Rogue 5.0, and the learned
-   strangers cost most there too: 4.8 points per game on average in the Mage
+   newcomers cost most there too: 4.8 points per game on average in the Mage
    slot and 3.4 in the Priest slot, against 1.6 in the Rogue slot.
 3. **Strength alone does not decide fit.** Recurrent MAPPO, recurrent IPPO's closest
    relative, fits best in every class but the Priest: its actor has the same
@@ -355,8 +354,8 @@ method's mean change in point margin per game over its five classes.
    training critic and its seed differ. Without PQN-VDN, the other four line up
    exactly by Season 0 Elo; PQN-VDN, second in Season 0, ties with feedforward
    MAPPO for the largest cost (−4.11 and −4.08 points per game).
-4. **Where a stranger stands follows its cost.** Within each class, the farther
-   a stranger stands from its teammates, the more points the team loses (mean
+4. **Where an unfamiliar teammate stands follows its cost.** Within each class, the
+   farther it stands from its teammates, the more points the team loses (mean
    rank correlation −0.84; exact p = 0.042 from shuffling whole methods, the
    same shuffle in every class), and the worst fits also deal less damage (+0.82), receive less
    useful healing (+0.78), help fewer kills (+0.76) and take less damage
@@ -364,24 +363,24 @@ method's mean change in point margin per game over its five classes.
    nearby teammates (Mage and Priest −1.0, Warrior −0.9) and loosest for the
    Rogue (−0.5), which stands farthest from its teammates (3.98 map units on
    average, against 3.04 to 3.57 for the other classes) yet costs the least.
-5. **Strangers stray from their own team's spacing, in the exact order of
+5. **Unfamiliar teammates stray from their own team's spacing, in the exact order of
    their cost.** Against the distance the same class keeps from its own
-   teammates in its own Season 0 games, recurrent MAPPO's strangers stand 0.08
+   teammates in its own Season 0 games, recurrent MAPPO's agents stand 0.08
    map units closer to their new teammates, QMIX's 0.02 farther, feedforward
    IPPO's 0.30, feedforward MAPPO's 0.58 and PQN-VDN's 1.37: the order of their
    costs (−1.17, −2.07, −3.23, −4.08, −4.11). Recurrent IPPO's own agents match
    their Season 0 spacing within 0.03. PQN-VDN is the tightest team in Season 0
    (2.45 map units apart, against recurrent IPPO's 2.66), yet its agents keep
    close only to agents like themselves.
-6. **The Mage's aura shows the cost.** A stranger Mage's aura covers its
+6. **The Mage's aura shows the cost.** An unfamiliar Mage's aura covers its
    teammates less, in exactly the order of its cost (recurrent IPPO's own Mage
    0.56, recurrent MAPPO's 0.46, QMIX's 0.43, feedforward IPPO's 0.36,
    PQN-VDN's 0.34, feedforward MAPPO's 0.27).
 7. **The host does not adapt.** The four kept agents keep their spacing
    within 0.12 map units, and
-   recurrent IPPO's Priest gives 19 of the 20 non-Priest strangers less useful
+   recurrent IPPO's Priest gives 19 of the 20 non-Priest newcomers less useful
    healing per point of damage taken than it gave its own agent (Mage: 0.71
-   for its own, 0.55 to 0.63 for strangers).
+   for its own, 0.55 to 0.63 for the newcomers).
 
 The full results are in `results/zero_shot_coordination_teams.csv` (every
 team and class, with each measure, its change and intervals, the slot value

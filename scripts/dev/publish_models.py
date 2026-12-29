@@ -1942,9 +1942,11 @@ pinned: false
 
 {badge}[MARL-BattleGrounds]({CODE_URL}) (MARL-BGs) is an easy-to-use, JAX-native
 benchmark for heterogeneous and competitive team-vs-team multi-agent
-reinforcement learning (MARL). MARL environments tend to be fast and simple, like
-SMAX, or rich and costly, like Dota 2. MARL-BGs fills the missing middle, giving
-you rich team play with fast, cheap experiments on one GPU.
+reinforcement learning (MARL). MARL environments rarely offer true specialists,
+agents with distinct abilities that synergize with allies and counter enemies. They
+also tend to be fast and simple, like SMAX, or rich and costly, like Dota 2. MARL-BGs
+fills both gaps: rich team play between specialists, with fast, cheap experiments on
+one GPU.
 
 Two teams of up to five agents fight on 52 hand-designed maps. Each agent is a
 Mage, Warrior, Hunter, Rogue or Priest, classes inspired by World of Warcraft®.

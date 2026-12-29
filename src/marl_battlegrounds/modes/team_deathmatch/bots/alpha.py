@@ -4,7 +4,7 @@ Deprecated for new work: do not choose ``"tdm-alpha"`` for new experiments. Use
 ``"tdm-alpha-v2"`` instead (or one of ``"tdm-beta-v2"``, ``"tdm-gamma-v2"`` and
 ``"tdm-delta"`` in ``fast_bots.py``), which find their way around obstacles
 better. ``"tdm-alpha"`` remains unchanged only to reproduce earlier experiments
-and the packaged scenarios whose verified winning lines play against it.
+and the packaged scenarios whose verified solutions play against it.
 
 ALPHA supports all five classes. Priests follow and heal allies; the other
 classes approach or keep a class-specific distance from enemies. A Hunter keeps

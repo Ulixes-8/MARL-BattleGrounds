@@ -25,11 +25,12 @@ measures, per game:
   ticks both agents were alive. In Season 0, stronger teams stand closer.
 
 For the host team alone, "the newcomer" is the host's own agent of the same
-class, so every difference compares a stranger with the agent it replaced. A
-newcomer that plays random legal actions (the "Random" System) marks the
+class, so every difference compares an unfamiliar teammate with the agent it
+replaced. A newcomer that plays random legal actions (the "Random" System) marks the
 floor: ``slot_value_kept`` places each newcomer between the host's own agent
 (1) and that floor (0), with an interval from the same draws. ``fit_drivers``
-then asks which measure follows the cost of a stranger within each class.
+then asks which measure follows the cost of an unfamiliar teammate within each
+class.
 
 Given home games (home_games_dir: a saved full-metric run where each
 newcomer's own System played with its own team, such as the Season 0

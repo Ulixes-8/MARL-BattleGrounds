@@ -9,7 +9,7 @@ For new Team Deathmatch work, use ``"tdm-alpha-v2"``, ``"tdm-beta-v2"``,
 the five newer scripted controllers find their way around obstacles better. Do
 not choose ``"tdm-alpha"``, ``"tdm-beta"`` or ``"tdm-gamma"`` for new work; they
 are deprecated and kept only to reproduce earlier experiments and the eight
-packaged scenarios (whose verified winning lines play against ``"tdm-alpha"``
+packaged scenarios (whose verified solutions play against ``"tdm-alpha"``
 and ``"tdm-beta"``).
 
 Policy adapters used by evaluation live in evaluation.policy_execution.

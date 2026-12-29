@@ -1,5 +1,10 @@
 # Released Models on Hugging Face
 
+More than 100 downloadable policies are ready to use: 96 trained teams from nine
+algorithms on Hugging Face and five scripted opponents in the package, with more added
+every season. Evaluate against them, train with them, or use them as unfamiliar
+teammates.
+
 The six trained models of the Season 0 starter set are on Hugging Face, with a file for every save from
 the start of training to 250 million steps. Load any save by its name, play against
 it, train against it, or start your own training from it. All nine

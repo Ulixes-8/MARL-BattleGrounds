@@ -794,8 +794,8 @@ def load() -> marl_bgs.Policy | marl_bgs.System:
 # {name}
 
 A MARL-BattleGrounds leaderboard entry, made by `entry new`. It trains the
-released Recurrent MAPPO recipe against itself, its past saves and the four
-scripted bots.
+released Recurrent MAPPO recipe against itself, its past saves and four of the
+five scripted opponents.
 
 ## Enter It
 
@@ -809,11 +809,15 @@ Then, in this folder:
 
 ```sh
 git add . && git commit -m "My method"
-uv run python -m marl_battlegrounds entry check     # check your commit
-git remote add origin <your GitHub repository URL>  # once
+# check your commit
+uv run python -m marl_battlegrounds entry check
+# connect your GitHub repository, once
+git remote add origin <your GitHub repository URL>
 git push -u origin HEAD
-uv run python -m marl_battlegrounds entry train     # train the ten seeds
-uv run python -m marl_battlegrounds entry pack      # build the folder to upload
+# train the ten seeds
+uv run python -m marl_battlegrounds entry train
+# build the folder to upload
+uv run python -m marl_battlegrounds entry pack
 ```
 
 `entry pack` says what is missing. When nothing is, it prints the last two
@@ -865,9 +869,9 @@ def new_entry(path: str | os.PathLike[str], *, name: str | None = None) -> Path:
     """Write a starter entry in a new folder, make it a Git repository and lock it.
 
     The starter trains the released Recurrent MAPPO recipe against the
-    scripted pool (itself, its past saves and the four scripted bots) and is
-    meant to pass ``entry check`` on an RTX 5090. ``entry submit`` refuses it
-    until its train command changes.
+    scripted pool (itself, its past saves and four of the five scripted
+    opponents) and is meant to pass ``entry check`` on an RTX 5090. ``entry
+    submit`` refuses it until its train command changes.
 
     Parameters
     ----------
