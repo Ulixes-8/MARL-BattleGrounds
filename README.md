@@ -27,8 +27,8 @@ Warcraft®.
 
 - **Bring any method.** Use plain JAX `reset` and `step`, or start from nine
   built-in learners.
-- **Play with and against public policies.** More than 100 policies are ready to
-  use: 96 trained teams from nine algorithms on
+- **Play with and against downloadable policies.** More than 100 downloadable
+  policies are ready to use: 96 trained teams from nine algorithms on
   [Hugging Face](https://huggingface.co/MARL-BattleGrounds) and five scripted
   opponents in the package, with more added every season. Evaluate against them,
   train with them, or use them as unfamiliar teammates.
@@ -103,7 +103,7 @@ for _ in range(50):
     observation, state = env.reset_done(reset_key, state)  # restart finished games
 ```
 
-On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541 game steps per second (random legal actions, compilation excluded). Training a baseline for 250 million game steps takes 1.3 to 2.6 hours.
+On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541 game steps per second (random legal actions, compilation excluded). Training a baseline for 250 million game steps takes 1.3 to 2.6 hours on one RTX 5090.
 
 ## Train
 

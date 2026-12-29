@@ -433,7 +433,7 @@ When nothing is missing, it says so, with the number of runs and models and the 
   `entry pack`: a model from before training, one for each 5 million game steps so far,
   files that load and, in a loop of your own, weights that changed. If something is
   wrong, it says what, before you train for days. It also says what your counted steps
-  make in 4 hours: 250 million need about 17,400 steps a second.
+  make in 4 hours: 250 million need about 17,400 steps a second over all parallel games.
 - **A model to enter.** Loading, export and the speed test use the model your run would
   enter. With `entry.save_model` that is the last saved one until your loop passes
   `chosen=True`. The built-in trainer chooses its first one at its first validation
