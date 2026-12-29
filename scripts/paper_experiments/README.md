@@ -45,9 +45,10 @@ python make_tables.py ranking --results /data/ten-runs/results
 |---|---|---|---|
 | Round robin, 400,500 games | `round_robin.py FIELD OUTPUT` | 5.1 hours | 24 GB |
 | Scenarios, 204,800 games | `extra_games.py scenarios FIELD OUTPUT` | 0.2 hours | 5 GB |
-| Strangers, 891,000 games | `extra_games.py strangers FIELD OUTPUT` | 1.3 hours | 3 GB |
+| Strangers, 891,000 games | `extra_games.py strangers FIELD OUTPUT --pairings PAIRINGS` | 1.3 hours | 3 GB |
 | Messages, 280,000 games | `extra_games.py messages FIELD OUTPUT` | 0.5 hours | 17 GB |
 
+`PAIRINGS` is the `pairings.csv` that `collect_games.py` writes for the round robin.
 The last three times are for two processes that share one card. `collect_games.py`
 reads each of them under the same name as `extra_games.py`.
 `make_field.py` also writes `tournament.json`, which plays the same field with

@@ -63,8 +63,9 @@ FAST_TDM_BOT_NAMES = (
     "tdm-beta-v2",
     "tdm-gamma-v2",
     "tdm-delta",
+    "tdm-relay-five",
 )
-"""Registered names of the four corner-graph Team Deathmatch bots."""
+"""Registered names of the five corner-graph Team Deathmatch bots."""
 
 _FAST_NAVIGATION_RULE = {
     "graph": (
@@ -460,8 +461,8 @@ def make_fast_tdm_policy(
     Parameters
     ----------
     name : str
-        One of ``"tdm-alpha-v2"``, ``"tdm-beta-v2"``, ``"tdm-gamma-v2"`` or
-        ``"tdm-delta"``.
+        One of ``"tdm-alpha-v2"``, ``"tdm-beta-v2"``, ``"tdm-gamma-v2"``,
+        ``"tdm-delta"`` or ``"tdm-relay-five"``.
     configs : Sequence[EnvConfig]
         Non-empty sequence of map configurations whose static obstacle layouts
         are indexed into the policy's ``FastNavigationTables`` variables.
@@ -472,9 +473,11 @@ def make_fast_tdm_policy(
     Returns
     -------
     Policy
-        Stateless JAX ``Policy`` whose ``apply`` is the exact registered
-        built-in callable for ``name`` (preserving ``controller_identity`` and
-        sampling evidence) and whose ``variables`` hold the compiled tables.
+        JAX ``Policy`` whose ``apply`` is the exact registered built-in
+        callable for ``name`` (preserving ``controller_identity`` and sampling
+        evidence), whose ``variables`` hold the compiled tables, and whose
+        ``initial_carry`` matches ``policy(name)`` (a 6-float32 vector for
+        ``"tdm-relay-five"`` and ``()`` for the stateless controllers).
 
     Raises
     ------
@@ -489,6 +492,7 @@ def make_fast_tdm_policy(
     from marl_battlegrounds.evaluation.policy_execution import (
         Policy,
         builtin_controller_apply,
+        builtin_initial_carry,
     )
 
     if name not in FAST_TDM_BOT_NAMES:
@@ -496,4 +500,9 @@ def make_fast_tdm_policy(
             f"unknown fast TDM bot {name!r}; choose {', '.join(FAST_TDM_BOT_NAMES)}"
         )
     tables = load_fast_navigation_tables(configs, cache_dir=cache_dir)
-    return Policy(name=name, apply=builtin_controller_apply(name), variables=tables)
+    return Policy(
+        name=name,
+        apply=builtin_controller_apply(name),
+        variables=tables,
+        initial_carry=builtin_initial_carry(name),
+    )

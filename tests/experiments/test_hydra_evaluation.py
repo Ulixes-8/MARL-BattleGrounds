@@ -12,6 +12,7 @@ competence.
 from __future__ import annotations
 
 # pyright: reportPrivateUsage=false
+import hashlib
 import inspect
 import json
 import os
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import jax
+import jax.numpy as jnp
 import pytest
 
 import marl_battlegrounds as marl_bgs
@@ -30,6 +32,7 @@ from marl_battlegrounds.baselines import ppo, pqn, qmix
 from marl_battlegrounds.evaluation.replay_io import load_replay
 from marl_battlegrounds.evaluation.results import EvaluationResult
 from marl_battlegrounds.experiments import hydra as launcher
+from marl_battlegrounds.policies.actor import ActorAction
 from marl_battlegrounds.training.checkpoints import export_system
 
 METHODS = {
@@ -193,6 +196,60 @@ def test_six_methods_evaluate_and_reload_the_same_results_as_python(
     )
     assert receipt["run_dir"] == str(result.run_dir)
     assert result.run_dir.parent == tmp_path / "results"
+
+
+def _still(
+    variables: Tree, carry: Tree, actor: object, mask: object, key: object
+) -> tuple[ActorAction, Tree]:
+    zero = jnp.int32(0)
+    return ActorAction(zero, zero, zero), carry
+
+
+def _model_file(kind: str, path: Path) -> Path:
+    policy = marl_bgs.Policy("still", _still, variables={"unused": jnp.zeros(1)})
+    method = policy if kind == "policy" else marl_bgs.shared_policy(policy)
+    return marl_bgs.export_model(method, path)
+
+
+@pytest.mark.parametrize("actor", ["ff_ippo"], indirect=True)
+@pytest.mark.parametrize("kind", ["policy", "system"])
+def test_a_file_of_a_policy_or_a_system_is_an_opponent_but_no_trained_actor(
+    kind: str,
+    actor: tuple[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    method, path = actor
+    file = _model_file(kind, tmp_path / "mine.zip")
+    settings = _settings(path) | {"opponent": str(file)}
+    recorded = {
+        "kind": kind,
+        "name": "still",
+        "checkpoint": None,
+        "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
+    }
+    preview = _run(settings | {"preview": True}, method, tmp_path)
+    assert isinstance(preview, dict) and preview["opponent_artifact"] == recorded
+    result = _run(settings, method, tmp_path)
+    assert isinstance(result, EvaluationResult) and result.status == "complete"
+    receipts = tmp_path / "launch/.hydra"
+    request = json.loads((receipts / "evaluation_request.json").read_text())
+    assert request["opponent_artifact"] == recorded
+
+    with pytest.raises(ValueError, match=f"mine.zip holds a {kind.title()}"):
+        _run(_settings(file), method, tmp_path / "other")
+
+    load = marl_bgs.load_method
+
+    def load_and_change(reference: str) -> object:
+        loaded = load(reference)
+        if reference == str(file):  # another file of the same name and label
+            _model_file("system" if kind == "policy" else "policy", file)
+        return loaded
+
+    monkeypatch.setattr(marl_bgs, "load_method", load_and_change)
+    with pytest.raises(ValueError, match="identity changed"):
+        _run(settings, method, tmp_path / "changed")
 
 
 def test_wrong_method_fails_before_load_or_any_output(

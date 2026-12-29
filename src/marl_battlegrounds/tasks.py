@@ -807,7 +807,10 @@ def _map_info(map_id: int, task: TaskName) -> TDMMapInfo:
     """
     entries = maps_for_task(task)
     if type(map_id) is not int or not 0 <= map_id < len(entries):
-        raise ValueError("map_id must be an approved integer from 0 through 51")
+        raise ValueError(
+            f"map_id must be a Python int from 0 through {len(entries) - 1}, not "
+            f"{map_id!r}; int(map_id) converts a NumPy number"
+        )
     return entries[map_id]
 
 

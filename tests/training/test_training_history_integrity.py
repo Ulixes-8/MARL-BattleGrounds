@@ -11,6 +11,9 @@ A run stopped after a past-copy export and before its next save resumes:
 the export from the abandoned updates (changed here, as a GPU replay's
 rounding would change it) moves under attempts/ with an event, the replay
 writes its own, and past_copies/ then holds exactly the final save's catalog.
+A run resumed from an older save finishes, also when it validates there, and when
+the resume stops just before or just after the later saves move away: the pointer
+then names the restored save, so the run's folder and that save both resume.
 These CPU software checks make no learning or GPU-performance claim.
 """
 
@@ -371,6 +374,135 @@ def test_resume_sets_aside_exports_from_abandoned_updates(
             ]
             == entry["artifact_id"]
         )
+
+
+def _whole_saves(root: Path) -> list[Path]:
+    found = (path for path in (root / "checkpoints").iterdir())
+    return sorted(path for path in found if (path / "state").is_dir())
+
+
+def _pointer(root: Path) -> Path:
+    pointer = json.loads((root / "latest_checkpoint.json").read_text())
+    return root / pointer["relative_path"]
+
+
+def test_a_run_resumes_from_an_older_save_that_validates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers.training_continuation_helpers import fixed_source
+
+    from marl_battlegrounds.baselines.config import PPOConfig
+    from marl_battlegrounds.training import runner
+
+    fixed_source(monkeypatch, "mappo")
+    config = runner.TrainConfig(
+        num_envs=4,
+        total_env_steps=64,
+        ppo=PPOConfig(rollout_length=2, epochs=1),
+        keep_past=0,
+        checkpoint_interval_updates=1000,
+        metrics="none",
+        verbose=False,
+        validation_opponents=("random",),
+        validation_maps=(42,),
+        validation_fractions=(0.5, 0.75, 1.0),
+        routine_seed_pairs=1,
+        confirmation_seed_pairs=1,
+        random_diagnostic_seed_pairs=None,
+    )
+    root = tmp_path / "run"
+
+    def stop(row: dict[str, Any]) -> None:
+        if row["update_index"] >= 7:
+            raise RuntimeError("stopped after the second validation")
+
+    with pytest.raises(RuntimeError, match="on_update failed"):
+        runner.train(config, output_dir=root, on_update=stop)
+    *_, older, newest = _whole_saves(root)
+    assert _pointer(root) == newest
+    result = runner.train(resume_from=older)
+    assert result.completed_env_steps == 64
+    assert _pointer(root) == result.final_checkpoint
+
+
+@pytest.mark.parametrize("stops", ["before the marker", "after the moves"])
+@pytest.mark.parametrize("retry", ["folder", "save"])
+def test_an_interrupted_resume_from_an_older_save_can_be_repeated(
+    stops: str, retry: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers.training_continuation_helpers import fixed_source
+
+    from marl_battlegrounds.baselines.config import PPOConfig
+    from marl_battlegrounds.training import runner
+
+    fixed_source(monkeypatch, "mappo")
+    config = runner.TrainConfig(
+        num_envs=4,
+        total_env_steps=64,
+        ppo=PPOConfig(rollout_length=2, epochs=1),
+        keep_past=0,
+        checkpoint_interval_updates=2,
+        metrics="none",
+        verbose=False,
+    )
+    root = tmp_path / "run"
+    runner.train(config, output_dir=root)
+    *_, older, newest = _whole_saves(root)
+    write, move = checkpoints._atomic_json, runner.set_aside_abandoned_exports
+
+    def no_marker(path: Path, value: Any) -> None:  # noqa: ANN401
+        if path.name == "checkpoint_recovery.json":
+            raise OSError("the program stops here")
+        write(path, value)
+
+    def move_and_stop(*arguments: Any) -> None:  # noqa: ANN401
+        move(*arguments)
+        raise OSError("the program stops here")
+
+    with monkeypatch.context() as patch:
+        if stops == "before the marker":
+            patch.setattr(checkpoints, "_atomic_json", no_marker)
+        else:
+            patch.setattr(runner, "set_aside_abandoned_exports", move_and_stop)
+        with pytest.raises(OSError, match="stops here"):
+            runner.train(resume_from=older)
+    assert newest.exists() == (stops == "before the marker")
+    assert _pointer(root) == older
+    again = runner.train(resume_from=root if retry == "folder" else older)
+    assert again.completed_env_steps == 64
+    assert _pointer(root) == again.final_checkpoint
+
+
+def test_a_resume_repairs_a_pointer_to_a_save_that_moved_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.helpers.training_continuation_helpers import fixed_source
+
+    from marl_battlegrounds.baselines.config import PPOConfig
+    from marl_battlegrounds.training import runner
+
+    fixed_source(monkeypatch, "mappo")
+    root = tmp_path / "run"
+    config = runner.TrainConfig(
+        num_envs=4,
+        total_env_steps=32,
+        ppo=PPOConfig(rollout_length=2, epochs=1),
+        keep_past=0,
+        checkpoint_interval_updates=2,
+        metrics="none",
+        verbose=False,
+    )
+    runner.train(config, output_dir=root)
+    *_, older, newest = _whole_saves(root)
+    newest.rename(tmp_path / newest.name)  # as an earlier version left the run
+
+    def stop(row: dict[str, Any]) -> None:
+        raise RuntimeError("stopped before the first new save")
+
+    with pytest.raises(RuntimeError, match="on_update failed"):
+        runner.train(resume_from=older, on_update=stop)
+    assert _pointer(root) == older
+    assert runner.train(resume_from=root).completed_env_steps == 32
 
 
 def test_relocated_capture_retry_keeps_checked_original_provenance() -> None:

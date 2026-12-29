@@ -322,7 +322,7 @@ entry.save_model(model(best_weights), best_steps, chosen=True)   # the model to 
 
 - **`act`** is one agent's decision: `act(weights, memory, actor_input, action_mask, key)` returns its action and its next memory. With a recurrent method, also pass one agent's memory at the start of a game, `initial_carry=...`. The name can be anything; the leaderboard shows the one in `entry.yaml`.
 - **You may train in any framework. What plays must be JAX.** If you train in PyTorch, for example, write the decision once more in JAX as `act`, and pass `entry.save_model` your current weights as JAX arrays.
-- **Is your method a `System` for five agents?** If each agent decides by itself, write that decision for one agent, as `act` above. [entry_loop.py](../examples/your_method/entry_loop.py) trains with such a `Policy`, and `marl_bgs.shared_policy` makes the team from it. [Your Method](your_method.md) explains both. If your loop trains with a `System`, for example because it returns `learning_outputs`, keep it there and pass `entry.save_model` such a `Policy` with the same weights.
+- **Is your method a `System` that decides for the whole team?** This needs version 1.1.1 or later. Pass the `System` itself, with its current weights in `variables`: `entry.save_model(system, steps)`. This also covers agents that send each other messages. [Your Method](your_method.md) explains both forms.
 - **Call it after every update.** It keeps the first model of every 5 million game steps, and the first one whose weights have changed, and skips the others at almost no cost.
 - **`best_steps`** are the steps that this model had trained for, not the current ones, so they are often lower than `steps`. You can mark a better model again and again; the newest mark counts. Without any, the last saved model is entered.
 - **The run itself must choose its model,** before it ends. A model that you pick afterward does not count.
@@ -383,7 +383,7 @@ runs/entry/models/
   "entry_type": "learned",
   "code": "https://github.com/your-name/my-method",
   "commit": "0123456789abcdef0123456789abcdef01234567",
-  "marl_battlegrounds": "1.1.0"
+  "marl_battlegrounds": "1.1.1"
 }
 ```
 
@@ -399,9 +399,8 @@ seed,step,chosen,file,bytes,sha256
 `entry pack` writes both files and a short `README.md`. They stand at the top of your Hugging Face repository. `entry submit` notes the exact version (commit) of that repository, and only this version counts; later changes do not.
 
 - **Size:** a model file has about 3 to 19 MB, so ten runs have 1.5 to 9.5 GB. Upload some days before entries close; if the upload stops, start the same command again. If Hugging Face refuses the size, tell us in your GitHub issue.
-- **A system written by hand** has one model, `script.zip`, beside `config.json` with `"entry_type": "scripted"`. Set `entry_type: scripted` in `entry.yaml` and let `load()` return it as a `marl_bgs.Policy`. It trains nothing, so `entry check` skips the training test and you skip step 2.
-- **Each class has its own weights?** In a loop of your own, give `entry.save_model` a `Policy` that picks the weights by the agent's own class. A run of the built-in trainer with separate weights for each class, such as HAPPO, cannot be entered yet.
-- **One program for the whole team, or messages between teammates?** The rules allow both, but `export_model` cannot write such models yet. Version 1.1.1, planned for January, adds it. We announce it in the [News](https://marl-battlegrounds.com/#news). Develop your method now, but train your ten runs after that update: installing it makes a new commit, and the models belong to the commit that trained them.
+- **A system written by hand** has one model, `script.zip`, beside `config.json` with `"entry_type": "scripted"`. Set `entry_type: scripted` in `entry.yaml` and let `load()` return it as a `marl_bgs.Policy` or `marl_bgs.System`. It trains nothing, so `entry check` skips the training test and you skip step 2.
+- **One program for the whole team, or messages between teammates?** Both work from version 1.1.1 on. The built-in trainer saves such runs by itself, for example of HAPPO or TarMAC, and a loop of your own passes its `System` to `entry.save_model`. The file plays every game on its own and starts it with fresh memory, so no game of your batch may change another one; `entry check` tells you if one does.
 
 ### What `entry pack` Tells You
 
@@ -445,10 +444,11 @@ When nothing is missing, it says so, with the number of runs and models and the 
   trains without internet, so a model missing from the list shows here.
 
 **An entry made with version 1.0.3 or 1.0.4** does not know the season's seeds. Make a
-new starter with 1.1.0 and move your method into it, or change `==1.0.4` to `==1.1.0` on
+new starter with 1.1.1 and move your method into it, or change `==1.0.4` to `==1.1.1` on
 both marl-battlegrounds lines in `pyproject.toml`, run `uv lock`, let your train command
 use `$ENTRY_SEED` and `$ENTRY_OUTPUT`, let `load()` read the folder in `ENTRY_OUTPUT`,
-and commit.
+and commit. An entry made with 1.1.0 needs 1.1.1 only if one program decides for the
+whole team: change `==1.1.0` to `==1.1.1` on both lines, run `uv lock` and commit.
 
 ### How We Score
 

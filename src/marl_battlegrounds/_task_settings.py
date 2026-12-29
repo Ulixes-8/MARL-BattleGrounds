@@ -225,7 +225,10 @@ def _validate_roster(  # pyright: ignore[reportUnusedFunction] - Shared host che
         raise ValueError(f"{name} must contain one through five agents")
     for value in roster:
         if type(value) is not str or value not in _CLASS_NAMES:
-            raise ValueError(f"{name} has unsupported class {value!r}")
+            raise ValueError(
+                f"{name} has unsupported class {value!r}; use plain strings: "
+                f"{', '.join(_CLASS_NAMES)}"
+            )
 
 
 def canonical_tournament_rosters() -> tuple[

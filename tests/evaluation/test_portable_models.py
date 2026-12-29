@@ -16,8 +16,7 @@ Contracts checked with a tiny untrained per-agent Policy on CPU:
   a home folder with a GPU id as its checkpoint label exports with labels and
   passes the shared local-path rule;
 - tampered, padded and non-format files are refused or recognized;
-- host Policies are refused, and a saved HAPPO actor is refused by name under
-  class and slot sharing, with no file left behind;
+- host Policies are refused, with no file left behind;
 - a loaded file says how it chooses actions: a file of a PPO family is
   stochastic, a QMIX or PQN-VDN file is deterministic, and a file made from a
   Policy, or a System that copies a loaded file's record but not its hook,
@@ -30,6 +29,7 @@ release proof in artifacts, not here.
 """
 
 # pyright: reportPrivateUsage=false
+import dataclasses
 import hashlib
 import json
 import sys
@@ -44,7 +44,7 @@ import numpy as np
 import pytest
 
 import marl_battlegrounds as marl_bgs
-from marl_battlegrounds import portable_models
+from marl_battlegrounds import portable_models, training
 from marl_battlegrounds.core.types import ActionMask
 from marl_battlegrounds.environment import Environment
 from marl_battlegrounds.evaluation._recording.sampling_evidence import (
@@ -297,6 +297,43 @@ def test_files_are_reproducible_checked_and_recognized(
     assert json.loads(parts["model.json"])["parts"]["weights.npz"]
 
 
+def test_a_damaged_file_is_named_as_one(
+    made: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    whole = made[1].read_bytes()
+    cut, changed = tmp_path / "cut.zip", tmp_path / "changed.zip"
+    cut.write_bytes(whole[: len(whole) // 2])
+    with zipfile.ZipFile(made[1]) as archive:
+        start = archive.getinfo("weights.npz").header_offset + 200
+    changed.write_bytes(whole[:start] + bytes([whole[start] ^ 1]) + whole[start + 1 :])
+    locked = tmp_path / "locked.zip"
+    flags = whole.rindex(b"PK\x01\x02") + 8
+    locked.write_bytes(whole[:flags] + bytes([whole[flags] | 1]) + whole[flags + 1 :])
+    for path in (cut, changed, locked):
+        with pytest.raises(ValueError, match="copy or download it again"):
+            marl_bgs.load_method(str(path))
+        with pytest.raises(ValueError, match="copy or download it again"):
+            portable_models.read_portable_model(path)
+    with pytest.raises(ValueError, match="is a file, not a checkpoint folder"):
+        training.train(resume_from=made[1])
+
+
+def test_two_arrays_with_one_stored_name_are_refused(tmp_path: Path) -> None:
+    one, two = jnp.zeros(2, jnp.float32), jnp.ones(2, jnp.float32)
+    policy = _policy()
+    weights = cast(dict[str, Any], policy.variables)
+    twice = {**weights, "net/in": one, "net": {"in": two}}
+    with pytest.raises(ValueError, match="share the stored name 'net/in'"):
+        portable_models.export_model(
+            dataclasses.replace(policy, variables=twice), tmp_path / "twice.zip"
+        )
+    row = {"path": "in", "shape": [2], "dtype": "float32"}
+    with pytest.warns(UserWarning, match="Duplicate name"):
+        blob = portable_models._npz([row, row], [one, two])
+    with pytest.raises(ValueError, match="more than one array with one name"):
+        portable_models._arrays(blob, [row, row], "weights.npz")
+
+
 def test_shared_files_name_no_folder_on_the_exporting_computer(
     tmp_path: Path,
 ) -> None:
@@ -353,28 +390,23 @@ def test_host_policies_are_refused(tmp_path: Path) -> None:
     assert not Path(tmp_path / "host.zip").exists()
 
 
-@pytest.mark.parametrize("sharing", ["class", "none"])
-def test_a_saved_happo_actor_is_refused_by_name(sharing: str, tmp_path: Path) -> None:
-    from marl_battlegrounds.baselines.ppo import PPOConfig, initialize_ppo
-    from marl_battlegrounds.training.checkpoints import export_system, load_system
+@pytest.mark.parametrize("part", ["initial_carry", "variables"])
+def test_only_real_64_bit_arrays_are_refused(part: str, tmp_path: Path) -> None:
+    def in_64_bits(leaf: jax.Array) -> object:
+        return np.asarray(leaf, np.float64)
 
-    weights = initialize_ppo(
-        jax.random.key(5),
-        config=PPOConfig(parameter_sharing=cast(Any, sharing)),
-        method="happo",
-    ).actor_params
-    folder = export_system(
-        weights,
-        tmp_path / "actor",
-        metadata={"run_id": "t", "seed": 5, "env_steps": 4, "checkpoint_id": "1" * 64},
-        spawn_frame="world",
-        method="happo",
-        parameter_sharing=sharing,
-    )
-    assert isinstance(load_system(folder), System)
-    with pytest.raises(ValueError, match="HAPPO trains one actor per class or slot"):
-        portable_models.export_model(folder, tmp_path / "actor.zip")
-    assert not (tmp_path / "actor.zip").exists()
+    def wide() -> marl_bgs.Policy:
+        policy = _policy()
+        tree: object = jax.tree.map(in_64_bits, getattr(policy, part))
+        return dataclasses.replace(policy, **cast(Any, {part: tree}))
+
+    portable_models.export_model(wide(), tmp_path / "fits.zip")
+    with (
+        jax.enable_x64(True),
+        pytest.raises(ValueError, match="float64, but games run in 32 bits"),
+    ):
+        portable_models.export_model(wide(), tmp_path / "wide.zip")
+    assert not (tmp_path / "wide.zip").exists()
 
 
 def test_a_relative_actor_folder_exports_the_same_file(
@@ -415,13 +447,17 @@ def test_loaded_files_declare_how_their_family_samples(
     system = portable_models.load_portable_model(made[1])
     assert method_sampling_fact(system)["determinism"] == "unknown"
     digest = cast(tuple[dict[str, Any]], system.components)[0]["code_digest"]
+    known = portable_models._PROGRAMS.pop((digest, None))
+    monkeypatch.setattr(portable_models, "_PROGRAMS", {})
     for method, expected in (
         ("mappo", "stochastic"),
         ("ff_ippo", "stochastic"),
         ("qmix", "deterministic"),
         ("pqn_vdn", "deterministic"),
     ):
-        monkeypatch.setitem(portable_models._PROGRAM_METHODS, digest, method)
+        sampling = portable_models._agent_sampling(method)
+        portable_models._PROGRAMS.clear()
+        portable_models._PROGRAMS[digest, sampling] = known
         assert method_sampling_fact(system)["determinism"] == expected
     copy = System(
         "copy",

@@ -58,6 +58,13 @@ from marl_battlegrounds.modes.team_deathmatch.bots.gamma import (
     reactive_tdm_gamma_controller_descriptor,
     reactive_tdm_gamma_policy,
 )
+from marl_battlegrounds.modes.team_deathmatch.bots.relay_five import (
+    RELAY_FIVE_INITIAL_CARRY,
+    relay_five_controller_descriptor,
+)
+from marl_battlegrounds.modes.team_deathmatch.bots.relay_five import (
+    decide as relay_five_policy,
+)
 
 # Private System adapter fields are shared only by their owning module's helpers.
 # pyright: reportPrivateUsage=false
@@ -247,6 +254,45 @@ def _fast_shared_apply(
     return apply
 
 
+def _fast_stateful_apply(
+    function: Callable[
+        [FastNavigationTables, Array, ActorInput, ActionMask, Array],
+        tuple[ActorAction, Array],
+    ],
+    *,
+    carry_shape: tuple[int, ...],
+) -> PolicyApply:
+    """Adapt a table-backed stateful bot to the Policy call signature."""
+
+    def apply(
+        variables: PolicyTree,
+        carry: PolicyTree,
+        actor: ActorInput,
+        mask: ActionMask,
+        key: Array,
+    ) -> tuple[ActorAction, PolicyTree]:
+        """Validate dynamic navigation tables and per-actor memory, then decide."""
+        if not isinstance(variables, FastNavigationTables):
+            raise TypeError(
+                "fast TDM policies require FastNavigationTables in Policy.variables"
+            )
+        if not isinstance(carry, (jax.Array, np.ndarray)):
+            raise TypeError(
+                f"stateful fast TDM policies require a {carry_shape} array in "
+                "Policy.initial_carry"
+            )
+        if carry.shape != carry_shape:
+            raise ValueError(
+                f"stateful fast TDM policies require actor memory of shape "
+                f"{carry_shape}, got {carry.shape}"
+            )
+        return function(
+            variables, jnp.asarray(carry, dtype=jnp.float32), actor, mask, key
+        )
+
+    return apply
+
+
 _CONTROLLERS: dict[str, PolicyApply] = dict(
     zip(
         BUILTIN_POLICY_NAMES,
@@ -259,10 +305,41 @@ _CONTROLLERS: dict[str, PolicyApply] = dict(
             _fast_shared_apply(fast_tdm_beta_policy),
             _fast_shared_apply(fast_tdm_gamma_policy),
             _fast_shared_apply(fast_tdm_delta_policy),
+            _fast_stateful_apply(
+                relay_five_policy, carry_shape=RELAY_FIVE_INITIAL_CARRY.shape
+            ),
         ),
         strict=True,
     )
 )
+
+_BUILTIN_INITIAL_CARRIES: dict[str, PolicyTree] = {
+    "tdm-relay-five": RELAY_FIVE_INITIAL_CARRY,
+}
+
+
+def builtin_initial_carry(name: str) -> PolicyTree:
+    """Return the starting per-actor memory template for a built-in policy name.
+
+    Parameters
+    ----------
+    name : str
+        Registered built-in policy name from ``BUILTIN_POLICY_NAMES``.
+
+    Returns
+    -------
+    PolicyTree
+        Read-only NumPy float32 ``(6,)`` template for ``"tdm-relay-five"``, or
+        ``()`` for the stateless built-in controllers.
+
+    Raises
+    ------
+    ValueError
+        ``name`` does not identify a registered built-in controller.
+    """
+    if name not in _CONTROLLERS:
+        raise ValueError(f"unknown policy {name!r}; choose {', '.join(_CONTROLLERS)}")
+    return _BUILTIN_INITIAL_CARRIES.get(name, ())
 
 
 def builtin_controller_apply(name: str) -> PolicyApply:
@@ -390,8 +467,9 @@ def _policy(name: str, *, warn: bool = True, stacklevel: int = 2) -> Policy:
             name=name,
             apply=apply,
             variables=load_installed_tdm_navigation_tables(),
+            initial_carry=builtin_initial_carry(name),
         )
-    return Policy(name=name, apply=apply)
+    return Policy(name=name, apply=apply, initial_carry=builtin_initial_carry(name))
 
 
 def policy(name: str) -> Policy:
@@ -402,9 +480,9 @@ def policy(name: str) -> Policy:
     name : str
         Recommended built-in controllers for new Team Deathmatch work:
         ``"tdm-alpha-v2"``, ``"tdm-beta-v2"``, ``"tdm-gamma-v2"``,
-        ``"tdm-delta"`` (and ``"random"`` for uniform legal actions). The four
-        newer scripted controllers find their way around obstacles better than
-        the earlier trio.
+        ``"tdm-delta"``, ``"tdm-relay-five"`` (and ``"random"`` for uniform
+        legal actions). The five newer scripted controllers find their way
+        around obstacles better than the earlier trio.
 
         Deprecated built-in names: ``"tdm-alpha"`` (use ``"tdm-alpha-v2"``),
         ``"tdm-beta"`` (use ``"tdm-beta-v2"``) and ``"tdm-gamma"`` (use
@@ -416,12 +494,14 @@ def policy(name: str) -> Policy:
     Returns
     -------
     Policy
-        A JAX ``Policy`` with the supplied name and empty episode memory.
-        ``"tdm-alpha-v2"``, ``"tdm-beta-v2"``, ``"tdm-gamma-v2"`` and
-        ``"tdm-delta"`` carry shared ``FastNavigationTables`` for the 52
+        A JAX ``Policy`` with the supplied name. ``"tdm-alpha-v2"``,
+        ``"tdm-beta-v2"``, ``"tdm-gamma-v2"``, ``"tdm-delta"`` and
+        ``"tdm-relay-five"`` carry shared ``FastNavigationTables`` for the 52
         installed Team Deathmatch maps loaded from a content-hashed disk cache;
         ``"random"`` and the deprecated ``"tdm-alpha"``, ``"tdm-beta"`` and
-        ``"tdm-gamma"`` carry empty variables ``()``.
+        ``"tdm-gamma"`` carry empty variables ``()``. ``"tdm-relay-five"``
+        carries a read-only float32 ``(6,)`` per-actor ``initial_carry``; all
+        other built-in controllers carry empty episode memory ``()``.
 
     Raises
     ------
@@ -437,11 +517,12 @@ def policy(name: str) -> Policy:
     Notes
     -----
     This host lookup does not run an environment or load a learned checkpoint.
-    The very first call on a machine for any v2 or DELTA bot builds the 52-map
-    navigation tables on the host (up to a few minutes, announced by one line on
-    standard error; ~18 MiB saved to the user cache directory); later calls and
-    processes load the verified ``.npz`` archive in milliseconds and share it in
-    memory. For custom map sets, use ``make_fast_tdm_policy`` from
+    The very first call on a machine for any v2, DELTA or Relay Five bot builds
+    the 52-map navigation tables on the host (up to a few minutes, announced by
+    one line on standard error; ~18 MiB saved to the user cache directory);
+    later calls and processes load the verified ``.npz`` archive in
+    milliseconds and share it in memory. For custom map sets, use
+    ``make_fast_tdm_policy`` from
     ``marl_battlegrounds.modes.team_deathmatch.bots.fast_bots``.
     """
     return _policy(name, warn=True, stacklevel=3)
@@ -460,10 +541,10 @@ def controller_identity(team: Policy) -> dict[str, object] | None:
     dict[str, object] | None
         A fresh dict with identifier, version and canonical_digest for any
         exact registered scripted controller (``tdm-alpha``, ``tdm-beta``,
-        ``tdm-gamma``, ``tdm-alpha-v2``, ``tdm-beta-v2``, ``tdm-gamma-v2`` or
-        ``tdm-delta``); otherwise None. A matching policy name alone does not
-        establish identity. Each controller's identity is its own descriptor;
-        recorded ancestry is not an execution identity.
+        ``tdm-gamma``, ``tdm-alpha-v2``, ``tdm-beta-v2``, ``tdm-gamma-v2``,
+        ``tdm-delta`` or ``tdm-relay-five``); otherwise None. A matching policy
+        name alone does not establish identity. Each controller's identity is
+        its own descriptor; recorded ancestry is not an execution identity.
 
     This host metadata lookup does not execute the policy or hash its variables.
     """
@@ -475,6 +556,7 @@ def controller_identity(team: Policy) -> dict[str, object] | None:
         ("tdm-beta-v2", fast_tdm_beta_controller_descriptor),
         ("tdm-gamma-v2", fast_tdm_gamma_controller_descriptor),
         ("tdm-delta", fast_tdm_delta_controller_descriptor),
+        ("tdm-relay-five", relay_five_controller_descriptor),
     ):
         if team.apply is _CONTROLLERS[name]:
             descriptor = describe()

@@ -96,8 +96,8 @@ The folder's path also works as a training opponent or partner and in tournament
 
 **Watch Out:** download one save at a time, as here, because a whole repository is
 thousands of small files and Hugging Face limits how many you can request in five
-minutes. `marl_bgs.export_model` cannot turn a HAPPO or TarMAC team into a single
-portable file, so share the folder.
+minutes. To share your own HAPPO or TarMAC team as one file, use
+`marl_bgs.export_model`.
 
 ## Watch the Winner Learn
 

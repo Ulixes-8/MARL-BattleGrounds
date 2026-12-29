@@ -710,7 +710,10 @@ def test_clean_model_file_keeps_program_weights_and_memory(tmp_path: Path) -> No
     }
     source = portable_models._write(
         tmp_path / "old.zip",
-        {"checkpoint_id": json.loads(parts["actor_details.json"])["checkpoint_id"]},
+        {
+            "format_version": 1,
+            "checkpoint_id": json.loads(parts["actor_details.json"])["checkpoint_id"],
+        },
         parts,
     )
     assert publish.clean_model_file(source, tmp_path / "new.zip", PATHS)

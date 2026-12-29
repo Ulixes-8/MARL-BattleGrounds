@@ -4540,6 +4540,7 @@ def _prepare_pass_identity(
     this single identity rule.
     """
     from marl_battlegrounds.evaluation.recording_identity import (
+        differences,
         normalize_system_registration,
     )
 
@@ -4594,7 +4595,8 @@ def _prepare_pass_identity(
                 }
             if old != value:
                 raise ValueError(
-                    f"pass identity differs from the recorded run ({name}): resume "
-                    "with the same methods and settings as the saved run"
+                    "pass identity differs from the recorded run "
+                    f"({differences(old, value, name)}): resume with the same methods, "
+                    "settings and package version as the saved run"
                 )
     return key, identity, systems

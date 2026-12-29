@@ -430,10 +430,13 @@ def test_a_failing_worker_saves_the_others_and_shows_its_words(
     assert result.metadata["executed_this_call"] == 20 - 2 * done
 
 
+# A test run under nohup ignores SIGHUP, and its child processes would too.
 SCRIPT = """
+import signal
 import sys
 from pathlib import Path
 from tests.evaluation.tournaments import test_tournament_workers as shared
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
 shared.play(Path(sys.argv[1]), 2, max_steps=300)
 """
 

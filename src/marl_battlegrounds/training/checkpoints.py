@@ -50,7 +50,13 @@ from uuid import UUID, uuid4
 import jax
 import jax.numpy as jnp
 import numpy as np
-import orbax.checkpoint as ocp  # pyright: ignore[reportMissingTypeStubs]
+
+try:
+    import orbax.checkpoint as ocp  # pyright: ignore[reportMissingTypeStubs]
+except ImportError as error:
+    raise ImportError(
+        "Checkpoints need the training extra. Install marl-battlegrounds[training]."
+    ) from error
 
 from marl_battlegrounds._task_settings import TaskName
 from marl_battlegrounds.baselines.agent_models.config import (
@@ -107,7 +113,7 @@ from marl_battlegrounds.baselines.qmix import (
     qmix_actor_template,
 )
 from marl_battlegrounds.core.config import neutral_objective_fields
-from marl_battlegrounds.evaluation.recording_identity import tree_digest
+from marl_battlegrounds.evaluation.recording_identity import differences, tree_digest
 from marl_battlegrounds.training._checkpoint_metadata import (
     _ACTOR_DESCRIPTION as _ACTOR_DESCRIPTION,
 )
@@ -1477,20 +1483,25 @@ def save_checkpoint(
         else:
             temporary.rename(destination)
         _sync_dir(directory)
-        _atomic_json(
-            root / "latest_checkpoint.json",
-            {
-                "schema_version": 1,
-                "checkpoint_id": identifier,
-                "relative_path": str(destination.relative_to(root)),
-            },
-        )
-        _sync_dir(root)
-        # A shared parent, such as another user's folder, may not be listable.
-        for ancestor in root.parents:
-            with suppress(PermissionError):
-                _sync_dir(ancestor)
+        _point_at(root, destination, identifier)
         return destination
+
+
+def _point_at(root: Path, checkpoint: Path, identifier: str) -> None:
+    """Let a run's latest_checkpoint.json name one of its saves, durably."""
+    _atomic_json(
+        root / "latest_checkpoint.json",
+        {
+            "schema_version": 1,
+            "checkpoint_id": identifier,
+            "relative_path": str(checkpoint.relative_to(root)),
+        },
+    )
+    _sync_dir(root)
+    # A shared parent, such as another user's folder, may not be listable.
+    for ancestor in root.parents:
+        with suppress(PermissionError):
+            _sync_dir(ancestor)
 
 
 def validation_directory(
@@ -1736,7 +1747,10 @@ def restore_checkpoint(
             (key == "source" and _source_compatibility is not None)
             or (key == "execution" and _compiler_change is not None)
         ):
-            raise ValueError(f"Checkpoint execution metadata differs for {key!r}")
+            raise ValueError(
+                f"Checkpoint execution metadata differs for {key!r}: "
+                f"{differences(saved_metadata.get(key), value, key)}"
+            )
     _check_method_settings(method, qmix, pqn)
     settings = DEFAULT_QMIX_CONFIG if qmix is None else qmix
     chosen = DEFAULT_PQN_CONFIG if pqn is None else pqn
@@ -2017,6 +2031,8 @@ def resume_recording(
     """Mark checked recovery, then open the evaluation writer with its saved token.
 
     The caller holds the run lock and must pass restore_checkpoint's result.
+    First latest_checkpoint.json names the restored save, because the caller
+    moves later saves away: a stop at any point then leaves a run that resumes.
     Returns an open writer when recording was enabled, otherwise None. The
     runner then restores its logs and calls finish_checkpoint_recovery. Failure
     leaves the same checkpoint/token marker for an explicit retry; this function
@@ -2043,6 +2059,7 @@ def resume_recording(
     marker_path = root / "checkpoint_recovery.json"
     if marker_path.exists() and _read_json(marker_path) != marker:
         raise ValueError("Interrupted recovery requires its original checkpoint")
+    _point_at(root, restored.path, restored.details["checkpoint_id"])
     _atomic_json(marker_path, marker)
     if checked is None:
         return None

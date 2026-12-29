@@ -153,9 +153,7 @@ class TrainConfig:
         to the default PPOConfig() becomes PPOConfig(parameter_sharing="class"),
         one actor per class; any other ppo must set parameter_sharing "class"
         or "none" (one actor per slot), and "all" is refused. Class sharing
-        refuses a curriculum system roster that repeats a class. HAPPO actors
-        cannot be saved as a portable model file, which holds one set of
-        weights; share or load the actor folder instead. "tarmac"
+        refuses a curriculum system roster that repeats a class. "tarmac"
         (TarMAC, Das et al., ICML 2019) is recurrent MAPPO's learner, critic
         and recipe with learned messages between teammates: each actor reads,
         by attention, what its teammates sent at the end of the last tick.
@@ -164,9 +162,9 @@ class TrainConfig:
         (its controls); every other method refuses a value other than
         "attention". ppo.message_rounds is 1 (the default) or 2 (the paper's
         second round; TarMAC's packaged recipes use 2), and every other method
-        refuses 2. TarMAC actors exchange messages, so they cannot be saved as a
-        portable model file yet; share or load the actor folder (load_system, opponent
-        pools, tournaments). "qmix" is recurrent QMIX with compact replay, configured by
+        refuses 2. HAPPO and TarMAC actors are saved as whole-team model files:
+        these play like any other, but training starts only from the actor
+        folder. "qmix" is recurrent QMIX with compact replay, configured by
         qmix instead of ppo. "pqn_vdn" is recurrent PQN-VDN (team-sum utilities,
         no replay or target network), configured by pqn. "pqn_iql" is recurrent
         PQN-IQL (independent per-agent Q-learning, no replay or target network),
@@ -295,9 +293,10 @@ class TrainConfig:
     pinned_opponent : str or None, default=None
         None keeps the pinned share playing that first-update actor. Otherwise
         a method reference that plays the pinned share instead: a built-in name
-        ("random", "tdm-alpha-v2", "tdm-beta-v2", "tdm-gamma-v2" or "tdm-delta";
-        "tdm-alpha", "tdm-beta" and "tdm-gamma" are deprecated and remain only
-        to reproduce earlier experiments), an absolute path to
+        ("random", "tdm-alpha-v2", "tdm-beta-v2", "tdm-gamma-v2", "tdm-delta"
+        or "tdm-relay-five"; "tdm-alpha", "tdm-beta" and "tdm-gamma" are
+        deprecated and remain only to reproduce earlier experiments), an
+        absolute path to
         an actor export, complete learner checkpoint directory or portable
         model file (relative paths fail), a released model name such as
         ``"MARL-BattleGrounds/tdm-season-0-qmix@100M"`` or its exact ``hf://``

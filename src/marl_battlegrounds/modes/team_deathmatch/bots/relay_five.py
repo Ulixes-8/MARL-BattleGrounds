@@ -10,22 +10,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Relay Five by @plasticmemories-0823, adapted for MARL-BGs by @Ulixes-8.
-r"""Relay Five with route planning for Team Deathmatch.
+# Adapted from plasticmemories-0823/relay-five for MARL-BGs, with changes.
+# See docs/method_sources.md in the source repository for source identities
+# and deliberate changes.
+"""Provide the built-in ``tdm-relay-five`` scripted Team Deathmatch team.
 
-Adapted from @plasticmemories-0823's Relay Five under Apache-2.0
-(https://github.com/plasticmemories-0823/relay-five, commit
-811a5a15f21c0da12a1515a18c0b1ff302312d3f). The adaptation uses
-``fast_navigation.choose_fast_move`` to plan routes around walls and
-choose legal steps in combat. It folds out four constant weights of 1.0.
-Targeting, healing, formation, Ultimates and memory follow the original rules.
+Adapted from Relay Five (``plasticmemories-0823/relay-five``, commit
+``811a5a15f21c0da12a1515a18c0b1ff302312d3f``, Apache-2.0). MARL-BattleGrounds
+changed one step of the original policy: every movement step calls
+``marl_battlegrounds.policies.fast_navigation.choose_fast_move`` instead of the
+legacy one-step helper ``reactive_common.refine_movement``. Agents approaching a
+goal plan a route around walls; in a fight they take the free legal step closest to
+the direction they want, and step along a wall only when no free step leads that
+way. The four constant 1.0 weights are folded out. Targeting, healing, formation,
+Ultimate timing and per-actor memory rules are unchanged.
 
-Run from a checkout with the package installed. The first call builds route
-tables, which can take a few minutes::
+Main entry points:
 
-    python -m marl_battlegrounds evaluate \
-        --system marl_battlegrounds.modes.team_deathmatch.bots.relay_five:load \
-        --opponent tdm-gamma-v2 --episodes 10 --maps 42,43,44,45,46
+- ``RELAY_FIVE_INITIAL_CARRY``: read-only NumPy float32 ``(6,)`` starting memory
+  for one actor (kept in NumPy so importing this module starts no JAX device).
+- ``relay_five_controller_descriptor``: fresh versioned metadata hashed by
+  ``controller_identity``.
+- ``decide``: pure-JAX per-actor policy callable registered as
+  ``"tdm-relay-five"`` in ``evaluation.policy_execution``.
 """
 
 from __future__ import annotations
@@ -35,7 +42,6 @@ import jax.numpy as jnp
 import numpy as np
 from jax import Array
 
-from marl_battlegrounds import Policy
 from marl_battlegrounds.core import types as t
 from marl_battlegrounds.core.axis_mappings import (
     UNIT_DIRECTION_VECTOR_BY_MOVEMENT_ACTION_ARRAY as DIR,
@@ -45,7 +51,6 @@ from marl_battlegrounds.policies.actor import ActorAction
 from marl_battlegrounds.policies.fast_navigation import (
     FastNavigationTables,
     choose_fast_move,
-    load_installed_tdm_navigation_tables,
 )
 from marl_battlegrounds.policies.input import ActorInput
 from marl_battlegrounds.policies.shared_obs import compose_shared_obs_unit_features
@@ -70,6 +75,57 @@ the first sighting), previous self position ``(x, y)`` and consecutive stalled
 steps. Kept as a read-only NumPy array so importing this module initializes no
 JAX device and callers cannot mutate shared state.
 """
+
+
+def relay_five_controller_descriptor() -> dict[str, object]:
+    """Return fresh versioned rule data describing ``tdm-relay-five``.
+
+    Returns
+    -------
+    dict[str, object]
+        Policy identity, version, starting memory layout, source provenance and
+        navigation summary. Nested containers are freshly constructed per call.
+
+    Notes
+    -----
+    Recording code hashes this descriptor as ``controller_identity``. It is
+    descriptive metadata, not a configurable controller.
+    """
+    return {
+        "policy_id": "fast-team-deathmatch-relay-five-controller",
+        "version": 1,
+        "information": (
+            "same-epoch SharedObs, own status, map size, observed "
+            "map_obstacle_features, spawn pads, spawn shields and "
+            "recipient exact masks"
+        ),
+        "execution": "deterministic; actor key ignored; 6-float32 per-actor memory",
+        "initial_carry": [0.0, 0.0, -1.0, 0.0, 0.0, 0.0],
+        "source": {
+            "repository": "plasticmemories-0823/relay-five",
+            "commit": "811a5a15f21c0da12a1515a18c0b1ff302312d3f",
+            "license": "Apache-2.0",
+        },
+        "combat_and_formation": (
+            "Relay Five consensus targeting, healing, Ultimate, pocket "
+            "formation and stall-recovery rules, unchanged"
+        ),
+        "navigation": {
+            "helper": "marl_battlegrounds.policies.fast_navigation.choose_fast_move",
+            "approach": (
+                "corner-graph route planning with sight-preserving "
+                "eight-direction stepping"
+            ),
+            "fight": (
+                "swept eight-direction clearance toward the chosen step "
+                "with tangent fallback"
+            ),
+            "fallback": (
+                "direct eight-direction swept-segment stepping without "
+                "corner-graph planning on maps outside the loaded tables"
+            ),
+        },
+    }
 
 
 def norm(x: Array) -> Array:
@@ -497,13 +553,3 @@ def decide(
         jnp.where(legal, target, 0).astype(jnp.int32),
         jnp.where(legal, ult, 0).astype(jnp.int32),
     ), carry
-
-
-def load() -> Policy:
-    """Return the team as a ``Policy`` with route tables of the 52 installed maps."""
-    return Policy(
-        "tdm-relay-five",
-        decide,
-        variables=load_installed_tdm_navigation_tables(),
-        initial_carry=RELAY_FIVE_INITIAL_CARRY,
-    )

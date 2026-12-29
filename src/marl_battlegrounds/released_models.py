@@ -110,7 +110,7 @@ missing here resolves its latest ``main`` commit once per process, with a
 warning that it is not pinned; saved records keep that commit either way.
 """
 
-SUPPORTED_FORMATS = frozenset({"portable-model-1"})
+SUPPORTED_FORMATS = frozenset({"portable-model-1", "portable-model-2"})
 """The ``format`` values in ``steps.csv`` that this package can load."""
 
 _LIBRARY = "marl-battlegrounds"

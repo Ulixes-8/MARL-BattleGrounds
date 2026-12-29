@@ -652,6 +652,30 @@ def _actor_description(reference: str | Path) -> dict[str, Any]:
     return read_checkpoint_description(reference)
 
 
+def _recorded_identity(
+    reference: str | Path, description: dict[str, Any]
+) -> dict[str, Any]:
+    """Return the facts that an evaluation's launch record keeps of a saved input.
+
+    A trained actor gives its training facts. A file that holds a Policy or a
+    System has none: it gives its kind, name, checkpoint label and SHA-256.
+    """
+    from marl_battlegrounds._method_loading import (
+        _reference_identity,  # pyright: ignore[reportPrivateUsage]
+    )
+    from marl_battlegrounds.training._checkpoint_metadata import (
+        _artifact_identity,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    if "schemas" not in description:
+        return {
+            **description,
+            "sha256": _reference_identity(str(reference))["sha256"],
+        }
+    identity = _artifact_identity(description)
+    return {key: value for key, value in identity.items() if key != "metadata"}
+
+
 def _evaluation_paths(
     checkpoint: object,
     opponent: object,
@@ -1203,7 +1227,6 @@ def run_evaluation(
     from marl_battlegrounds.baselines.methods import validate_training_method
     from marl_battlegrounds.training import _launch
     from marl_battlegrounds.training._checkpoint_metadata import (
-        _artifact_identity,  # pyright: ignore[reportPrivateUsage]
         _schema_method,  # pyright: ignore[reportPrivateUsage]
     )
     from marl_battlegrounds.training._run_io import atomic_json
@@ -1254,6 +1277,12 @@ def run_evaluation(
         else path(raw_checkpoint, "checkpoint")
     )
     description = _actor_description(checkpoint)
+    if "schemas" not in description:
+        raise ValueError(
+            f"This entry evaluates {expected_method}; {checkpoint} holds a "
+            f"{str(description['kind']).title()}. Evaluate it with "
+            "`python -m marl_battlegrounds evaluate` or marl_bgs.evaluate"
+        )
     observed = _schema_method(description["schemas"])
     if observed != expected_method:
         raise ValueError(
@@ -1317,19 +1346,11 @@ def run_evaluation(
         "expected_method": expected_method,
         "observed_method": observed,
         "checkpoint": str(checkpoint),
-        "artifact": {
-            key: value
-            for key, value in _artifact_identity(description).items()
-            if key != "metadata"
-        },
+        "artifact": _recorded_identity(checkpoint, description),
         "opponent": opponent,
         "opponent_artifact": None
         if opponent_description is None
-        else {
-            key: value
-            for key, value in _artifact_identity(opponent_description).items()
-            if key != "metadata"
-        },
+        else _recorded_identity(opponent, opponent_description),
         "evaluation": dict(settings),
         "resources": resources,
         "resource_environment": _launch.resource_facts(environment),
@@ -1381,16 +1402,16 @@ def run_evaluation(
             actor = marl_bgs.load_method(str(checkpoint))
             other = marl_bgs.load_method(opponent)
         for reference, loaded, original in (
-            (checkpoint, actor, description),
-            (opponent, other, opponent_description),
+            (checkpoint, actor, request["artifact"]),
+            (opponent, other, request["opponent_artifact"]),
         ):
             if original is None:
                 continue
+            facts = cast(dict[str, Any], original)
+            label = facts.get("actor_digest", facts.get("checkpoint"))
             if (
-                getattr(loaded, "checkpoint", None)
-                != _artifact_identity(original)["actor_digest"]
-                or _actor_description(reference)["checkpoint_id"]
-                != original["checkpoint_id"]
+                getattr(loaded, "checkpoint", None) != label
+                or _recorded_identity(reference, _actor_description(reference)) != facts
             ):
                 raise ValueError("Saved actor identity changed during evaluation setup")
         result = marl_bgs.evaluate(actor, other, **settings)

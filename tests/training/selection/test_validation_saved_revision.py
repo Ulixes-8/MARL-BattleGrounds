@@ -83,7 +83,8 @@ def test_saved_pass_verifies_under_changed_source_but_new_writes_do_not(
     manifest = json.loads(before)
     record = next(iter(manifest["passes"].values()))
     assert record["details"]["code_revision"] == saved["code_revision"]
-    with pytest.raises(ValueError, match="pass identity differs"):
+    names = "pass identity differs.*details.code_revision.*when saved.*now"
+    with pytest.raises(ValueError, match=names):
         _prepare_pass_identity(
             manifest,
             record["phase"],

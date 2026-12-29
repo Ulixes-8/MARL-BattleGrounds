@@ -23,6 +23,7 @@ for module in (ppo, qmix, pqn):
 | LIAM | `8545b9e4237eb60ad45b7cb8ed6caec6bc4263b5` | MIT | `baselines/agent_models/networks.py` | The encoder and decoder that MIX reuses |
 | axiomatic-rl-naht (BM-POAM) | `929ada56a62ea630b8d4f2d14cee3481568af97e` | Apache 2.0 | `baselines/agent_models/bm_poam.py` | BM-POAM and SM-POAM |
 | HyperMARL | `fffcae6a8714d155899a34d789ce597c16404e36` | Apache 2.0 | `baselines/agent_models/hypermarl.py` | HyperMARL |
+| Relay Five (`plasticmemories-0823/relay-five`) | `811a5a15f21c0da12a1515a18c0b1ff302312d3f` | Apache 2.0 | `modes/team_deathmatch/bots/relay_five.py` | Built-in `tdm-relay-five` scripted team |
 
 POAM, MIX, BM-POAM, SM-POAM and HyperMARL are optional parts of the PPO methods, off by default:
 
@@ -112,6 +113,19 @@ print(QMIXConfig().reward_scale, QMIXConfig().spawn_frame)                      
 | Padding left out of the loss and BatchNorm statistics | PQN-VDN | Rosters can be smaller than five; budgets can end mid-block. |
 | A bad learning block is rejected and the last state kept | PQN-VDN | The donor has no rollback. |
 | 32 games by default, one learner per run | PQN-VDN | The donor used 128 games and several learners per process. |
+| The teammate model's output joins the actor and critic after their first or recurrent layer; an update uses the encoder output stored during play | POAM, MIX | The network learns from the same encoder output it acted on; MIX's gate stays live, as in the authors' code. The authors feed the output in beside the observation, and POAM's authors compute it again in every update. |
+| Each loss row counts only while the learning agent is alive, and each predicted agent only while it is alive | POAM, MIX | A dead agent chooses nothing, and an empty slot holds nobody. The default settings of POAM's authors leave out only the steps after a game's end. |
+| Both predictions of POAM count the same teammates, frozen partners included | POAM | The authors' action loss leaves out teammates that do not learn; `strict_upstream_act_mask=True` brings this back. |
+| A teammate's action is predicted as three choices: move, target and Ultimate | POAM | 22 outputs do the work of 198. |
+| Predicted observations are scaled by each field's largest value | POAM, MIX | Large raw numbers, such as health, would otherwise fill the loss. |
+| Rewards are contrasted in random sets of at most 2,048 rows | MIX | The authors use the whole minibatch as one set, and memory grows with the square of the set. |
+| The critic's own weights use `value_coefficient`; the gate takes the value loss at 1.0 | MIX | The gate learns as in the authors' code, which adds the policy and value losses with equal weight, and the critic is trained as for every other method. |
+| Returns go on past a rollout's end with the critic's value and stop at a real ending | BM-POAM, SM-POAM | Our rollouts cut games into parts. The authors train on whole games and add zeros at the end; `boundary_mode="zero"` brings this back. |
+| The sum of the agents' values is trained toward the average reward of the same agents | SM-POAM | The authors' games give one team reward. With a shared team reward both are the same number. |
+| The optional Huber loss treats errors of both signs alike | SM-POAM | The authors' function returns 0 for large negative errors; their settings leave it off, and so do ours. |
+| One set of generated weights for each class, not for each agent | HyperMARL | Any class can play in any slot, so an agent's weights follow its class and never its slot number. |
+| A class is described by 13 public numbers, such as its health and speed | HyperMARL | The authors use the agent's number or a learned vector; `capability_mode="learned_embeddings"` learns a vector for each class. |
+| Movement helper replaced by `choose_fast_move`; constant 1.0 weights folded out | `tdm-relay-five` | Uses the shared corner-graph tables to plan around walls and run faster; targeting, healing, formation, Ultimate timing and per-actor memory stay unchanged. |
 
 ## How We Check the Match
 
@@ -121,7 +135,8 @@ JAX_PLATFORMS=cpu python -m pytest tests/baselines/test_baseline_ppo_reference.p
 
 From a checkout, the PPO, QMIX and PQN-VDN tests run the original donor functions on
 fixed synthetic inputs and compare every array with the baseline's (tolerance 0.000002, absolute
-and relative); the ValueNorm test uses an independent NumPy version. The unchanged Mava,
+and relative; 0.00001 for PQN-VDN's starting recurrent weights, because processors round them
+differently); the ValueNorm test uses an independent NumPy version. The unchanged Mava,
 JaxMARL and on-policy files, their licenses and SHA-256 manifests are kept in
 `tests/fixtures/`. HAPPO, TarMAC, POAM, MIX, BM-POAM and HyperMARL are compared with
 saved outputs of the code named above.

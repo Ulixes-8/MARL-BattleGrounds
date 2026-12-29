@@ -1,10 +1,11 @@
 """Check that ported method code carries its source's license and has a credit.
 
-Contracts: every file under baselines/ whose description names another project's
-repository, or says that it adapts Mava or JaxMARL, starts with a license notice and is
-named in docs/method_sources.md; every file that page names exists; every commit that
-such a description names is written out in full on the page; and MIT notices keep their
-copyright line and their whole permission text.
+Contracts: every file under baselines/ or modes/ whose description names another
+project's repository, or says that it adapts Mava or JaxMARL, starts with a
+license notice and is named in docs/method_sources.md; every file that page
+names exists; every commit that such a description names is written out in full
+on the page; and MIT notices keep their copyright line and their whole
+permission text.
 """
 
 import ast
@@ -14,14 +15,15 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[2]
-BASELINES = ROOT / "src/marl_battlegrounds/baselines"
+PACKAGE = ROOT / "src/marl_battlegrounds"
+BASELINES = PACKAGE / "baselines"
 PAGE = (ROOT / "docs/method_sources.md").read_text()
 DONORS = PAGE.split("## Donor Projects")[1].split("## What We Reused")[0]
 SOURCE = re.compile(r"``[\w-]+/[\w-]+``|adapts\s+(Mava|JaxMARL)")
 
 
 def described_sources() -> list[Path]:
-    files = sorted(BASELINES.rglob("*.py"))
+    files = sorted((*BASELINES.rglob("*.py"), *(PACKAGE / "modes").rglob("*.py")))
     return [
         path
         for path in files
@@ -45,6 +47,7 @@ def test_the_known_ports_are_found() -> None:
         "hypermarl.py",
         "qmix.py",
         "pqn.py",
+        "relay_five.py",
     }
 
 
@@ -72,7 +75,10 @@ def test_mit_notices_are_whole(path: Path) -> None:
 
 def test_every_credited_file_exists() -> None:
     folder = BASELINES
-    for match in re.finditer(r"`(baselines/)?((?:\w+/)*\w+\.py)`", DONORS):
+    for match in re.finditer(r"`((?:baselines|modes)/)?((?:\w+/)*\w+\.py)`", DONORS):
         if match[1]:
-            folder = (BASELINES / match[2]).parent
-        assert (folder / Path(match[2]).name).is_file(), match[0]
+            target = PACKAGE / (match[1] + match[2])
+            folder = target.parent
+        else:
+            target = folder / Path(match[2]).name
+        assert target.is_file(), match[0]

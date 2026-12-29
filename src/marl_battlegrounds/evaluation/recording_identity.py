@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from hashlib import sha256
 from numbers import Number
 from operator import itemgetter
+from reprlib import repr as short_repr
 from types import CodeType, FunctionType
 from typing import TYPE_CHECKING, cast
 
@@ -162,13 +163,48 @@ def tree_digest(tree: object) -> str:
     digest = sha256(str(structure).encode())
     for value in jax.device_get(leaves):
         array = np.asarray(value)
+        name = array.dtype.str
+        if array.dtype.kind == "V" and jnp.issubdtype(array.dtype, jnp.number):
+            # NumPy knows only the size of JAX's own small types, such as bfloat16.
+            name = array.dtype.name
+            array = array.view(f"u{array.dtype.itemsize}")
         if array.dtype.kind not in "biufc":
             raise TypeError("recording digests require numerical tree leaves")
-        header = f"{array.dtype.str}:{array.shape}".encode()
+        header = f"{name}:{array.shape}".encode()
         digest.update(len(header).to_bytes(8, "big"))
         digest.update(header)
         digest.update(np.ascontiguousarray(array).data)
     return digest.hexdigest()
+
+
+class _Missing:
+    """Stand for an entry that a record lacks, so that a saved None differs from it."""
+
+    def __repr__(self) -> str:
+        """Return the word that an error message shows."""
+        return "missing"
+
+
+_MISSING = _Missing()
+
+
+def differences(saved: object, current: object, name: str) -> str:
+    """Say where two JSON records differ, for an error message.
+
+    Nested records are followed by their keys, so the text names each differing
+    entry, such as ``dependencies.jax: '0.10.0' when saved, '0.12.1' now``. Long
+    values are shortened, and an entry that one record lacks reads as missing.
+    """
+    if isinstance(saved, Mapping) and isinstance(current, Mapping):
+        old = cast(Mapping[str, object], saved)
+        new = cast(Mapping[str, object], current)
+        return "; ".join(
+            differences(old.get(key, _MISSING), new.get(key, _MISSING), f"{name}.{key}")
+            for key in sorted({*old, *new})
+            if old.get(key, _MISSING) != new.get(key, _MISSING)
+        )
+    before, now = short_repr(cast(object, saved)), short_repr(current)
+    return f"{name}: {before} when saved, {now} now"
 
 
 def callable_name(function: object) -> str:

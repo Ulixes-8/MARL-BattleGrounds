@@ -198,6 +198,7 @@ OFF_POLICY: set[tuple[str, str, str | None]] = {
     ("policies/no_shared_obs.py", "execute_no_shared_obs_team_policy", None),
     ("policies/shared_obs.py", "execute_shared_obs_team_policy", None),
     ("portable_models.py", "_export_program", None),
+    ("portable_models.py", "mapped", None),
     ("training/reward_recipes.py", "build", "early_launch_off_options"),
     ("viewer/match_summary.py", "_combat_credit", None),
 }

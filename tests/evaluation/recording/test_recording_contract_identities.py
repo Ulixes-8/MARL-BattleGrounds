@@ -3,6 +3,7 @@
 Registration must preserve legacy Policy digests, include System hooks and
 adapter templates, avoid calling providers, and keep unknown evidence unknown.
 Replay metadata distinguishes whole-System ownership from optional routing.
+The text of a refused resume names each differing entry, a missing one included.
 """
 
 import json
@@ -213,3 +214,15 @@ def test_replay_system_ownership_is_separate_from_unknown_internal_choices(
     assert filename.endswith("a" * 64 + ".marlbg-replay.json")
     assert metadata["marl_bgs.parameter_status.team_a"] == "unknown"
     assert metadata["marl_bgs.policy_assignments"] == "policy_assignments.csv"
+
+
+def test_a_refused_resume_names_every_differing_entry() -> None:
+    from marl_battlegrounds.evaluation.recording_identity import differences
+
+    saved = {"a": None, "same": 1, "jax": {"version": "0.10.0", "extra": 2}}
+    current = {"same": 1, "jax": {"version": "0.12.1", "extra": 2, "new": None}}
+    assert differences(saved, current, "details") == (
+        "details.a: None when saved, missing now; "
+        "details.jax.new: missing when saved, None now; "
+        "details.jax.version: '0.10.0' when saved, '0.12.1' now"
+    )

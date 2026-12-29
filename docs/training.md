@@ -175,12 +175,13 @@ partners, and `initial_actor` (copy the method and input scale from the model ca
 starting from a model, offline use and the results dataset. See
 [train_against_released_models.py](../examples/training/train_against_released_models.py).
 `marl_bgs.export_model(actor_folder, "mine.zip")` saves your own model in the same
-portable format (actors trained with the default `parameter_sharing="all"`). TarMAC and HAPPO
-teams cannot be exported yet: share the actor folder instead. The file
-does not show your home folder: an opponent you trained against by a folder that goes
-through your home folder or a folder named after your user or computer, such as
-`/home/sam/runs/old-model`, is written as "a local folder (not shared)", and a GPU id
-as `GPU-<id>`. Other full paths, such as `/data/runs/old-model`, stay as they are.
+portable format. Every built-in actor can be saved this way. A HAPPO, TarMAC,
+class-shared or greedy actor becomes a whole-team file: it plays like any other, but
+training starts only from its folder. The file does not show your home folder: an
+opponent you trained against by a folder that goes through your home folder or a folder
+named after your user or computer, such as `/home/sam/runs/old-model`, is written as
+"a local folder (not shared)", and a GPU id as `GPU-<id>`. Other full paths, such as
+`/data/runs/old-model`, stay as they are.
 Your run's own files keep the folder, so resuming still works.
 
 ## Curriculum and Rewards
@@ -271,8 +272,9 @@ changes. `changes` may set future seeds, rates, exploration, opponents, rewards,
 and validation. `TrainConfig(initial_actor=PATH)` starts a new run from saved actor weights.
 
 **Watch Out:** resume and extend need the exact Python and library versions the
-run recorded (`dependencies` in `run_details.json`), the same MARL-BGs source code, device kind and
-`XLA_FLAGS`. An error that names `source` means that the installed MARL-BGs has changed since the run started. Install the recorded Python with uv, for example `uv python install 3.14.5` for the released models. Extending needs a full `checkpoints/` folder, not an actor export. PQN-VDN and PQN-IQL also need a new
+run recorded (`dependencies` in `run_details.json`), the same device kind and `XLA_FLAGS`. Resume also
+needs the same version of MARL-BGs: an error that names `source` means that it has changed since the run started. `extend_training`
+goes on from a save of an earlier version and records the change. Install the recorded Python with uv, for example `uv python install 3.14.5` for the released models. Extending needs a full `checkpoints/` folder, not an actor export. PQN-VDN and PQN-IQL also need a new
 learning rate, because theirs has fallen to almost zero by the end of a run: for example,
 `changes={"learning_rate": {"kind": "constant", "q_lr": 1e-4}}`.
 A child continues the same training history; it is not a new seed. See [training_continuation.py](../examples/training/training_continuation.py).

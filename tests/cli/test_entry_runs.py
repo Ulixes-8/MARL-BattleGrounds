@@ -73,6 +73,7 @@ from marl_battlegrounds import (
     training,
 )
 from marl_battlegrounds._cli import main
+from marl_battlegrounds.evaluation.policy_execution import PolicyTree, SystemInput
 from marl_battlegrounds.policies.actor import ActorAction
 
 PACKING_FAULT = entry_runs._packing_fault
@@ -83,6 +84,10 @@ echo "$ENTRY_SEED $ENTRY_OUTPUT" >> runs/started.txt
 mkdir -p "$ENTRY_OUTPUT"
 for step in 000_000_000 004_000_000 005_100_000 009_000_000 012_000_000; do
     cp tiny.zip "$ENTRY_OUTPUT/step-$step.zip"
+done
+for step in 009_000_000 012_000_000; do
+    model="$ENTRY_OUTPUT/step-$step.zip"
+    if [ -e "$model" ]; then cp "last-$ENTRY_SEED.zip" "$model"; fi
 done
 echo step-009_000_000.zip > "$ENTRY_OUTPUT/chosen.txt"
 """
@@ -145,8 +150,28 @@ def model(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return marl_bgs.export_model(policy, tmp_path_factory.mktemp("model") / "tiny.zip")
 
 
+def _ends(path: Path, memory: float, name: str = "tiny") -> Path:
+    carry = jnp.full((1,), memory, jnp.float32)
+    policy = marl_bgs.Policy(name, _still, variables={}, initial_carry=carry)
+    return marl_bgs.export_model(policy, path)
+
+
+@pytest.fixture(scope="module")
+def last_models(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
+    made = tmp_path_factory.mktemp("last")
+    return [
+        _ends(made / f"last-{seed}.zip", number + 1.0)
+        for number, seed in enumerate(entry.SEEDS)
+    ]
+
+
 @pytest.fixture
-def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: Path) -> Path:
+def folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model: Path,
+    last_models: list[Path],
+) -> Path:
     config = tmp_path / "gitconfig"
     config.write_text("[user]\n\tname = Test\n\temail = test@example.com\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
@@ -166,6 +191,8 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: Path) -> Path
     _set(made, train="sh loop.sh")
     (made / "loop.sh").write_text(LOOP)
     shutil.copyfile(model, made / "tiny.zip")
+    for last in last_models:
+        shutil.copyfile(last, made / last.name)
     (made / "models").mkdir()
     (made / "models/network.py").write_text("WIDTH = 64\n")
     (made / "runs").mkdir()
@@ -213,8 +240,10 @@ def test_train_then_pack(
         ("12000000", "False", f"seed-{entry.SEEDS[2]}/step-012_000_000.zip"),
     ]
     digest = hashlib.sha256(model.read_bytes()).hexdigest()
-    assert {row["sha256"] for row in rows} == {digest}
-    assert {row["bytes"] for row in rows} == {str(model.stat().st_size)}
+    same = [row for row in rows if int(row["step"]) < 9_000_000]
+    assert {row["sha256"] for row in same} == {digest}
+    assert {row["bytes"] for row in same} == {str(model.stat().st_size)}
+    assert len({row["sha256"] for row in rows}) == 11
     files = {path.relative_to(packed).as_posix() for path in packed.rglob("*.zip")}
     assert files == {row["file"] for row in rows}
     assert entry_runs.missing_models(rows) == []
@@ -226,6 +255,37 @@ def test_train_then_pack(
     assert _git(trained, "status", "--porcelain") == ""
     with pytest.raises(ValueError, match="is not an empty folder"):
         entry_runs.pack_entry(trained)
+
+
+def test_pack_refuses_two_runs_that_hold_the_same_trained_model(trained: Path) -> None:
+    last, chosen = (
+        trained / RUNS[4] / f"step-{step}.zip"
+        for step in ("012_000_000", "009_000_000")
+    )
+    _ends(last, 1.0, name="run of another seed")
+    message = (
+        f"seed-{entry.SEEDS[0]} and seed-{entry.SEEDS[4]} hold the same trained model"
+    )
+    with pytest.raises(ValueError, match=f"{message}.*ENTRY_SEED"):
+        entry_runs.pack_entry(trained)
+
+    def other(
+        variables: object, carry: object, actor: object, mask: object, key: object
+    ) -> tuple[ActorAction, object]:
+        return ActorAction(jnp.int32(1), jnp.int32(0), jnp.int32(0)), carry
+
+    carry = jnp.full((1,), 1.0, jnp.float32)
+    own = marl_bgs.Policy("tiny", other, variables={}, initial_carry=carry)
+    marl_bgs.export_model(own, last)  # equal numbers in another program
+    shutil.copyfile(trained / RUNS[0] / chosen.name, chosen)
+    with pytest.raises(ValueError, match=message):
+        entry_runs.pack_entry(trained)
+    assert not (trained / PACKED).exists()
+
+    for step in ("000_000_000", "005_100_000"):  # five seeds choose one starting model
+        for name in RUNS[:5]:
+            (trained / name / "chosen.txt").write_text(f"step-{step}.zip")
+        shutil.rmtree(entry_runs.pack_entry(trained))
 
 
 @pytest.mark.parametrize(
@@ -594,12 +654,28 @@ def test_a_short_run_that_enters_its_untrained_model_is_complete(run: Path) -> N
     )
 
 
+def _team_still(
+    variables: PolicyTree, memory: PolicyTree, inputs: SystemInput, keys: jax.Array
+) -> tuple[ActorAction, PolicyTree]:
+    del variables, keys
+    still = jnp.zeros(inputs.active_mask.shape, jnp.int32)
+    return ActorAction(still, still, still), memory
+
+
+def test_save_model_takes_a_system_that_decides_for_the_whole_team(run: Path) -> None:
+    for weight, step in ((0.0, 0), (1.0, 16_384), (2.0, 5_000_000)):
+        weights = {"weight": jnp.full((2,), weight, jnp.float32)}
+        entry.save_model(marl_bgs.System("team", _team_still, variables=weights), step)
+    sent = _entry_models._read_run(run, 0)
+    assert (list(sent.models), sent.missing()) == ([0, 5_000_000], [])
+    assert _check(run)[0] == ""
+    team = marl_bgs.load_method(str(sent.models[5_000_000]))
+    assert team.name == "team"
+
+
 def test_save_model_refuses_what_is_not_a_model(
     run: Path, model: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def act_for_all(*args: object) -> object:
-        return args
-
     def broken(*args: object) -> object:
         raise ValueError("broken program")
 
@@ -610,10 +686,10 @@ def test_save_model_refuses_what_is_not_a_model(
         save(_policy(), steps)
         return steps
 
-    team = marl_bgs.System("team", act_for_all)
-    for policy, line in ((team, "one agent's Policy, not a System"), (model, "Path")):
-        with pytest.raises(TypeError, match=line):
-            save(policy, 0)
+    with pytest.raises(TypeError, match=r"Policy or System, not .*Path"):
+        save(model, 0)
+    with pytest.raises(ValueError, match="This System's variables are empty"):
+        save(marl_bgs.System("team", _team_still), 0)
     whole = "steps must be a whole number, not "
     for steps, line in (
         (True, "not True or False"),

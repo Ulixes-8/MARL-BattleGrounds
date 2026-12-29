@@ -4,8 +4,8 @@ A PPO run with greedy_eval saves actors that keep the greedy choice through
 export and load: the actor description says so, the inference digest binds it,
 the actor and the learner both load as the deterministic greedy hook that
 validation and test play, a re-signed description with a false flag is refused,
-and portable format 1, which always samples, refuses it. Non-PPO exports refuse
-the flag. validate_training_partners=False
+and its whole-team model file keeps the choice too. Non-PPO exports refuse the
+flag. validate_training_partners=False
 leaves the training partners out of validation, so only the declared partners
 are played; it needs at least one, True keeps today's familiar rows and is left
 out of saved configs.
@@ -28,7 +28,11 @@ from marl_battlegrounds.baselines.ppo import PPOConfig
 from marl_battlegrounds.evaluation._recording.sampling_evidence import (
     method_sampling_fact,
 )
-from marl_battlegrounds.portable_models import export_model
+from marl_battlegrounds.portable_models import (
+    export_model,
+    load_portable_model,
+    read_portable_model,
+)
 from marl_battlegrounds.training import checkpoints, runner
 from marl_battlegrounds.training._checkpoint_metadata import (
     _inference_digest,
@@ -121,8 +125,10 @@ def test_greedy_ppo_actor_keeps_its_choice_through_export_and_load(
     description.write_text(json.dumps(details))
     with pytest.raises(ValueError, match="greedy choice"):
         checkpoints.read_checkpoint_details(planted)
-    with pytest.raises(ValueError, match="plays its most likely action"):
-        export_model(run.final_actor, tmp_path / "actor.mbgm")
+    file = export_model(run.final_actor, tmp_path / "actor.zip")
+    assert read_portable_model(file).actor_details["greedy"] is True
+    loaded = method_sampling_fact(load_portable_model(file))
+    assert loaded["determinism"] == "deterministic"
     with pytest.raises(ValueError, match="True only for PPO methods"):
         checkpoints.export_system(
             {},

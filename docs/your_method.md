@@ -34,6 +34,15 @@ five separate permitted views (`actors`), legal choices (`action_mask`), slots i
 **Watch Out:** keep output structure, shapes and dtypes fixed. Memory resets only when a new game
 starts, not at death or respawn; memory without a leading game axis needs a `reset_memory` hook.
 
+A System with memory also needs an `init` hook. It gets the variables, the inputs and one key per
+game, and returns every game's fresh memory:
+
+```python
+def fresh(weights, inputs, keys):
+    return jnp.zeros((inputs.valid.shape[0], 5, 64))  # (B, 5, 64): one vector per agent
+mine = marl_bgs.System("Team With Memory", act, variables=weights, init=fresh)
+```
+
 ## Policies, Host Methods and Mixed Teams
 
 ```python
@@ -55,6 +64,8 @@ mixed = marl_bgs.team(shared, "tdm-beta-v2", slots=[[0, 1, 2], [3, 4]])
 A `Policy` decides for one agent; `shared_policy` runs it for every agent (shared weights,
 separate memory) and `independent_policies([...])` uses one per slot. `execution="host"` runs
 plain Python, such as a served language model. `team` mixes methods by slot; `load_method` loads one by name.
+A team of these that samples its actions has the same chances from its model file as live, but
+draws other random numbers, so its games differ.
 
 **Watch Out:** a host method gets one full NumPy batch: check `inputs.valid` and leave
 other games alone. A `module:function` reference runs local code; load only code you trust.

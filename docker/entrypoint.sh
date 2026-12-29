@@ -5,6 +5,8 @@
 #   play [play.py options]    The default. Opens the BattleClient: you against
 #                             the trained Recurrent MAPPO team on map 47.
 #                             Options alone (--team-b qmix) also mean play.
+#                             --team-b my_bot:make finds my_bot.py in the current
+#                             folder, which is the mounted /work.
 #   replay FILE [options]     Opens a saved replay in the Replay Viewer.
 #   evaluate, train, tournament, models, ... (any marl_battlegrounds command)
 #                             Runs `python -m marl_battlegrounds COMMAND ...`.
@@ -94,6 +96,8 @@ case "$command" in
     done
     relay 8766 "$port"
     relay 8768 "$replay_port"
+    # play.py is in another folder, so let Python also look for --team-b my_bot:make here.
+    export PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$PWD"
     exec python /opt/marl-bgs/play.py --port "$port" --replay-port "$replay_port" --no-browser "$@"
     ;;
   replay)

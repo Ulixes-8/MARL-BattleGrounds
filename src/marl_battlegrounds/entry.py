@@ -116,15 +116,6 @@ PLAY_MAPS = (42, 43, 44, 45, 46)
 ENTRY_TYPES = ("learned", "scripted", "hybrid")
 """The entry types the table shows, as written in ``entry.yaml`` (any letter case)."""
 
-TEAM_REFUSAL = (
-    "export_model cannot write such models yet. Version 1.1.1, planned for January, "
-    "adds it; we announce it in the News on marl-battlegrounds.com. Develop your "
-    "method now, but train your ten runs after that update: installing it makes a new "
-    "commit, and the models belong to the commit that trained them. A per-agent "
-    "Policy can be exported now."
-)
-"""What an entry is told when its System acts for the whole team."""
-
 UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 """The one-line uv install for Linux and macOS, from uv's own guide."""
 
@@ -711,6 +702,8 @@ def _starter_files(name: str, project: str, version: str) -> dict[str, str]:
     ``version`` the marl-battlegrounds version the starter depends on.
     """
     train = json.dumps(_STARTER_TRAIN)
+    # JSON writes an emoji as two halves, which YAML cannot join again.
+    title = "".join(c if c > "\uffff" else json.dumps(c)[1:-1] for c in name)
     return {
         "pyproject.toml": f"""\
 # This entry's dependencies. uv.lock pins every version, so everyone who
@@ -739,7 +732,7 @@ __pycache__/
 # Your method's name: your submission's title, your name on the leaderboard
 # and the end of your Hugging Face repo's name. "My_MAPPO" becomes
 # tdm-season-<N>-my-mappo, where <N> is the season's number.
-name: {json.dumps(name)}
+name: "{title}"
 
 # The command that trains one run. Change it to train your own method: `entry
 # train` refuses this starter's command. A shell (/bin/sh) runs it at the top of
@@ -1156,14 +1149,9 @@ from pathlib import Path
 from marl_battlegrounds import export_model
 from marl_battlegrounds._method_loading import load_factory
 from marl_battlegrounds._entry_models import _write_model
-from marl_battlegrounds.evaluation.policy_execution import Policy
 source, target = sys.argv[1], sys.argv[2]
 if ":" in source and "/" not in source:
-    source = load_factory(source)
-    if not isinstance(source, Policy):
-        print(json.dumps({"exported": False}))
-        raise SystemExit(0)
-    export_model(source, target)
+    export_model(load_factory(source), target)
 else:
     _write_model(Path(source), Path(target))
 print(json.dumps({"exported": True}))
@@ -1640,11 +1628,6 @@ class _Checker:
             raise _StepFailedError("Exporting took more than 10 minutes.")
         if result is None:
             raise _StepFailedError(f"Exporting failed:\n{err}")
-        if not result["exported"]:
-            raise _StepFailedError(
-                f"{self.entry.load} returned a System that acts for the whole "
-                f"team. {TEAM_REFUSAL}"
-            )
         from marl_battlegrounds.released_models import (
             _local_path_findings,  # pyright: ignore[reportPrivateUsage]
         )
@@ -2335,8 +2318,8 @@ def play_limits(reference: str, *, games: int = 512, batches: int = 4) -> PlayLi
     """Measure the play limits: a system plays itself; time it, read its peak memory.
 
     The system plays itself on maps 42-46 with paired spawns and priority
-    metrics. A first call of ``games`` games compiles and warms up; then one
-    timed call plays ``games * batches`` games, ``games`` at once.
+    metrics. One call of ``games * batches`` games, ``games`` at once, compiles
+    and warms up; then a second call like it is timed.
 
     Parameters
     ----------
@@ -2345,10 +2328,10 @@ def play_limits(reference: str, *, games: int = 512, batches: int = 4) -> PlayLi
         folder, a portable model file, a released name or a ``module:function``
         load function. It is loaded once and plays both teams.
     games : int, default=512
-        Games played at once, and the size of the warm-up batch. A positive
-        even number (paired spawns come in pairs).
+        Games played at once. A positive even number (paired spawns come in
+        pairs).
     batches : int, default=4
-        How many batches of ``games`` the timed call plays. Positive.
+        How many batches of ``games`` each of the two calls plays. Positive.
 
     Returns
     -------
@@ -2399,13 +2382,13 @@ def play_limits(reference: str, *, games: int = 512, batches: int = 4) -> PlayLi
         )
     system = load_method(reference)
 
-    def play(count: int, seed: int) -> tuple[float, int]:
-        """Play ``count`` self-play games; return (seconds, game steps)."""
+    def play(seed: int) -> tuple[float, int]:
+        """Play all games once; return (seconds, game steps)."""
         started = time.perf_counter()
         result = evaluate(
             system,
             system,
-            num_episodes=count,
+            num_episodes=games * batches,
             maps=PLAY_MAPS,
             spawn_mode="paired",
             seed=seed,
@@ -2415,8 +2398,9 @@ def play_limits(reference: str, *, games: int = 512, batches: int = 4) -> PlayLi
         seconds = time.perf_counter() - started
         return seconds, sum(episode.episode_length for episode in result.episodes)
 
-    warmup_seconds, _ = play(games, 1)
-    seconds, steps = play(games * batches, 2)
+    # Another number of games would leave a program to compile in the timed call.
+    warmup_seconds, _ = play(1)
+    seconds, steps = play(2)
     device = cast(Any, jax.local_devices()[0])
     stats = cast(dict[str, int] | None, device.memory_stats()) or {}
     peak = stats.get("peak_bytes_in_use")

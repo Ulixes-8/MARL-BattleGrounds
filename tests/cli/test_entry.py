@@ -89,8 +89,9 @@ not list, as an older upload leaves behind; other files do not matter. A
 scripted entry needs script.zip and no saves.csv.
 The label workflow knows an entry by two of the form's own fields, adds only the
 form's label, and hands no text of the issue to its shell.
-play_limits plays 2 self-play games on the CPU through the real evaluate path,
-reports them as not a GPU measurement, and refuses an odd number of games.
+play_limits plays 4 self-play games on the CPU through the real evaluate path,
+compiles nothing inside its timed call, reports them as not a GPU measurement,
+and refuses an odd number of games.
 
 While entry check runs, SIGTERM and SIGHUP raise KeyboardInterrupt like Ctrl-C,
 the running child's whole process group is killed, and the old signal handlers
@@ -117,10 +118,11 @@ import types
 import urllib.parse
 import zipfile
 from collections.abc import Callable, Sequence
-from importlib import metadata
+from importlib import import_module, metadata
 from pathlib import Path
 from typing import Any, cast
 
+import jax
 import pytest
 import yaml
 
@@ -189,6 +191,7 @@ def _upload(
         (run / "commit.txt").write_text(commit)
     for write in ("_write_model", "_write_chosen"):
         monkeypatch.setattr(entry_runs, write, shutil.copyfile)
+    monkeypatch.setattr(entry_runs, "_parts", Path.read_bytes)
     entry_runs._write_runs(folder / "runs", commit, packed)
     files = {
         path.relative_to(packed).as_posix(): path.read_bytes()
@@ -350,6 +353,14 @@ def test_starter_files_parse_and_match_the_recipe(starter: Path) -> None:
 )
 def test_a_method_name_gives_its_repo_name(name: str, repo: str) -> None:
     assert entry._repo_name(name) == repo
+
+
+@pytest.mark.parametrize(
+    "name", ["Fire 🔥 Team", "Équipe", 'a "b" \\c', "x\x7fy\x85z", "~", "a: b #c"]
+)
+def test_any_method_name_comes_back_from_entry_yaml(name: str) -> None:
+    text = entry._starter_files(name, "project", "1.0")["entry.yaml"]
+    assert yaml.safe_load(text.encode().decode())["name"] == name
 
 
 def test_entry_yaml_reads_downloads_and_accepts_1_0_3_files(starter: Path) -> None:
@@ -1173,12 +1184,33 @@ def test_the_label_workflow_knows_an_entry_by_the_forms_own_fields() -> None:
     assert workflow["permissions"] == {"issues": "write"}
 
 
-def test_play_limits_plays_on_the_cpu() -> None:
-    reading = entry.play_limits("random", games=2, batches=1)
-    assert (reading.on_gpu, reading.games, reading.device) == (False, 2, "cpu")
-    assert 2 <= reading.game_steps <= 600 and reading.seconds > 0
+def test_play_limits_plays_on_the_cpu_and_times_no_compilation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    compiled: list[int] = []
+
+    def count(event: str, duration_secs: float, **kwargs: str | int) -> None:
+        del duration_secs, kwargs
+        if compiled and event.endswith("backend_compile_duration"):
+            compiled[-1] += 1
+
+    def counted(*args: Any, **options: Any) -> object:  # noqa: ANN401
+        compiled.append(0)
+        return evaluate(*args, **options)
+
+    module = import_module("marl_battlegrounds.evaluation.evaluate")
+    evaluate = module.evaluate
+    monkeypatch.setattr(module, "evaluate", counted)
+    jax.monitoring.register_event_duration_secs_listener(count)
+    try:
+        reading = entry.play_limits("random", games=2, batches=2)
+    finally:
+        jax.monitoring.unregister_event_duration_listener(count)
+    assert len(compiled) == 2 and compiled[0] > 0 and compiled[1] == 0
+    assert (reading.on_gpu, reading.games, reading.device) == (False, 4, "cpu")
+    assert 4 <= reading.game_steps <= 1200 and reading.seconds > 0
     assert reading.within_limits is None
-    assert json.loads(json.dumps(reading.to_dict()))["games"] == 2
+    assert json.loads(json.dumps(reading.to_dict()))["games"] == 4
     with pytest.raises(ValueError, match="even"):
         entry.play_limits("random", games=3)
 

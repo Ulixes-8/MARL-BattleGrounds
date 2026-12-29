@@ -219,7 +219,9 @@ def test_prepared_output_is_atomic_idempotent_and_preserves_identity(
     target.write(prepared["config"])
     before = target.path.stat()
     target.write(prepared["config"])
-    assert target.path.stat() == before
+    after = target.path.stat()
+    # The second write reads the file, so its access time may change.
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
     assert tournament_config.snapshot_identity(
         prepared["config"]
     ) == tournament_config.snapshot_identity(config)

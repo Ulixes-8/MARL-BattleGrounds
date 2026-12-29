@@ -13,7 +13,7 @@ Verifies how the optional agent-modeling methods join the PPO learners:
 4. End-to-end ``init_learner -> collect_rollout -> update_learner ->
    validate_learner -> export_system -> load_system`` and ``sampling_evidence``
    (sampled and greedy) for all four methods, including dynamic ``learner_slots``
-   with frozen partners, plus format-1 portable export refusals.
+   with frozen partners; each model file plays exactly like its folder.
 5. Structural bit-for-bit identity and compiled-HLO absence when a method is off:
    ``POAM``, ``BM-POAM`` and ``MIX``.
 6. Numeric ``float64`` reduction (``HyperMARL -> POAM`` via frozen dense
@@ -57,6 +57,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from tests.helpers.team_rollouts import played_actions
 
 from marl_battlegrounds.baselines.agent_models import (
     AGENT_MODELS,
@@ -113,6 +114,7 @@ from marl_battlegrounds.baselines.ppo import (
     update_ppo,
 )
 from marl_battlegrounds.core.types import MAX_AGENT_SLOTS, MAX_AGENTS_PER_TEAM
+from marl_battlegrounds.environment import make
 from marl_battlegrounds.evaluation._recording.sampling_evidence import (
     method_sampling_fact,
 )
@@ -123,6 +125,7 @@ from marl_battlegrounds.policies.input import (
     mirror_observation,
     mirror_team_view,
 )
+from marl_battlegrounds.portable_models import export_model, load_portable_model
 from marl_battlegrounds.training._content import (
     PreparedTrainingContent,
     prepare_training_content,
@@ -484,14 +487,13 @@ def test_all_four_rivals_end_to_end_export_and_sampling_evidence(
             assert is_model_ppo_system(loaded)
             assert is_greedy_model_ppo_system(loaded) is greedy
 
-        if ppo_cfg.agent_model is not None or (
-            ppo_cfg.hypermarl is not None and ppo_cfg.hypermarl.enabled
-        ):
-            from marl_battlegrounds.portable_models import export_model
-
-            if not greedy:
-                with pytest.raises(ValueError, match="format 1"):
-                    export_model(dest, tmp_path / f"{case_name}.mbm")
+        if not greedy:
+            file = export_model(dest, tmp_path / f"{dest.name}.zip")
+            env = make("tdm", map_id=0, num_envs=2, metrics="none")
+            np.testing.assert_array_equal(
+                played_actions(env, load_portable_model(file)),
+                played_actions(env, loaded),
+            )
 
 
 def test_switches_1_2_7_bit_identical_and_hlo_absent() -> None:

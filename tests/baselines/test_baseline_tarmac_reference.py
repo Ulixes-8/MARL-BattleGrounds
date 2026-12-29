@@ -38,8 +38,8 @@ and the update's policy change is zero. A "blocked" control trained with
 learner_slots beside a Random partner and a past copy keeps its name, its
 setting and its "blocked" hook through export and load, is refused as a
 warm start or a restore with "attention" settings, plays as a pool member
-from its folder, is refused as a portable model file, and extends with its
-setting kept. Other methods refuse a messages choice.
+from its folder, keeps its setting in a whole-team model file that plays, and
+extends with its setting kept. Other methods refuse a messages choice.
 """
 
 # pyright: reportPrivateUsage=false
@@ -70,6 +70,7 @@ from marl_battlegrounds.baselines.inputs import (
 )
 from marl_battlegrounds.environment import make
 from marl_battlegrounds.evaluation.policy_execution import SystemOutput
+from marl_battlegrounds.portable_models import read_portable_model
 from marl_battlegrounds.training import TrainResult
 from marl_battlegrounds.training.checkpoints import (
     export_system,
@@ -610,9 +611,12 @@ def test_a_blocked_control_keeps_its_setting_from_save_to_load(
         output_dir=tmp_path / "pool",
     )
     assert len(result.completed_episode_ids) == 2
-    with pytest.raises(ValueError, match="TarMAC actors exchange messages"):
-        marl_bgs.export_model(run.final_actor, tmp_path / "tarmac.zip")
-    assert not (tmp_path / "tarmac.zip").exists()
+    file = marl_bgs.export_model(run.final_actor, tmp_path / "tarmac.zip")
+    assert read_portable_model(file).actor_details["messages"] == "blocked"
+    played = marl_bgs.evaluate(
+        str(file), "random", num_episodes=2, num_envs=2, maps=[42], seed=19047101
+    )
+    assert len(played.completed_episode_ids) == 2
     extended = training.extend_training(
         run.final_checkpoint,
         additional_env_steps=8,

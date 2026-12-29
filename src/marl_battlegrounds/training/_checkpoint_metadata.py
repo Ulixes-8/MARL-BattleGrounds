@@ -557,6 +557,11 @@ def _directory(path: Path) -> Path:
     for ancestor in (*reversed(absolute.parents), absolute):
         if ancestor.is_symlink():
             raise ValueError("Checkpoint directories must not use symbolic links")
+    if absolute.is_file():
+        raise ValueError(
+            f"{path} is a file, not a checkpoint folder; if load_method refuses this "
+            "model file, copy or download it again"
+        )
     if not absolute.is_dir():
         raise ValueError(f"Checkpoint directory is missing: {path}")
     return absolute

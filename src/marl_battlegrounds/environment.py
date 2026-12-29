@@ -1796,7 +1796,9 @@ def make(
         Exact EnvConfig or ready batch in the task's mode: Team Deathmatch or
         neutral for ``"tdm"``, Capture the Flag for ``"ctf"``. Scalar values
         broadcast to num_envs; batched leaves must all match it. Bypasses
-        automatic spawn balance. Cannot accompany map_id, rosters or game rules.
+        automatic spawn balance. Cannot accompany map_id, rosters or game rules;
+        max_steps=300 and Team Deathmatch's score_threshold=20 count as left
+        out, and the config keeps its own values.
     team_a_roster : Sequence[AgentClassName] | None, default=None
         Ordered class names for Team A in map-based setup. Defaults
         to the first canonical_tournament_rosters entry. One to five agents;

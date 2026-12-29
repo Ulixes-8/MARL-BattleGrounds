@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
-    from marl_battlegrounds.evaluation.policy_execution import Policy
+    from marl_battlegrounds.evaluation.policy_execution import Policy, System
 
 STEPS_PER_MODEL = 5_000_000
 """An entry sends the first model of each stretch of this many game steps."""
@@ -99,7 +99,7 @@ def _missing(saves: Mapping[int, bool], *, finished: bool = True) -> list[str]:
     return lines
 
 
-def save_model(policy: Policy, steps: int, *, chosen: bool = False) -> None:
+def save_model(policy: Policy | System, steps: int, *, chosen: bool = False) -> None:
     """Save a model of your own training loop in the form that an entry sends.
 
     Call it once before training starts, with ``steps=0``, and again after every
@@ -110,9 +110,10 @@ def save_model(policy: Policy, steps: int, *, chosen: bool = False) -> None:
 
     Parameters
     ----------
-    policy : Policy
-        One agent's decision with the current weights in ``variables``. Make it
-        anew from the current weights for every call.
+    policy : Policy or System
+        One agent's decision, or a ``System`` that decides for the whole team, with
+        the current weights in ``variables``. Make it anew from the current weights
+        for every call.
     steps : int
         The game steps this model has trained for, over all parallel games and
         all stages of the run. Validation games do not count here.
@@ -124,8 +125,8 @@ def save_model(policy: Policy, steps: int, *, chosen: bool = False) -> None:
     Raises
     ------
     TypeError
-        ``policy`` is not a ``Policy``, or ``steps`` is not a whole number, for
-        example because the call stands inside ``jit``.
+        ``policy`` is neither a ``Policy`` nor a ``System``, or ``steps`` is not a
+        whole number, for example because the call stands inside ``jit``.
     ValueError
         ``ENTRY_OUTPUT`` is not set; the run could not be entered, because a model
         was never saved or ``steps`` is above the limit of 255 million; ``steps``
@@ -183,7 +184,7 @@ def save_model(policy: Policy, steps: int, *, chosen: bool = False) -> None:
 
 
 def _step_to_keep(
-    policy: Policy,
+    policy: Policy | System,
     step: int,
     folder: Path,
     saved: Mapping[int, Path],
@@ -239,17 +240,17 @@ def _step_to_keep(
         )
         return None
     if step in saved or (saved and step < max(saved) and not chosen):
+        earlier = "To enter a better model from earlier in the run, pass chosen=True. "
         raise ValueError(
             f"steps went from {max(saved):,} to {step:,}, but they must grow with "
-            "every update, over all stages of a run. To enter a better model from "
-            "earlier in the run, pass chosen=True. A new run needs a folder without "
-            f"models: delete {folder} first."
+            f"every update, over all stages of a run. {'' if chosen else earlier}A new "
+            f"run needs a folder without models: delete {folder} first."
         )
     new_stretch = step // STEPS_PER_MODEL not in {s // STEPS_PER_MODEL for s in saved}
     return step if chosen or new_stretch or _is_first_change(policy, saved) else None
 
 
-def _is_first_change(policy: Policy, saved: Mapping[int, Path]) -> bool:
+def _is_first_change(policy: Policy | System, saved: Mapping[int, Path]) -> bool:
     """Say whether this model is the first with other weights than at step 0.
 
     It shows ``entry check`` early that the loop trains.
@@ -285,30 +286,25 @@ def _whole_steps(steps: int) -> int:
 
 
 def _require_policy(policy: object) -> None:
-    """Raise unless ``policy`` is a per-agent Policy with its weights in variables."""
+    """Raise unless ``policy`` can be saved and holds its weights in ``variables``."""
     import jax
 
-    from marl_battlegrounds.entry import TEAM_REFUSAL
     from marl_battlegrounds.evaluation.policy_execution import Policy, System
 
-    if isinstance(policy, System):
+    if not isinstance(policy, (Policy, System)):
         raise TypeError(
-            "save_model takes one agent's Policy, not a System. If your agents decide "
-            "separately, write that decision for one agent as a Policy. For a program "
-            f"that decides for the whole team at once: {TEAM_REFUSAL}"
-        )
-    if not isinstance(policy, Policy):
-        raise TypeError(
-            f"save_model takes a marl_battlegrounds.Policy, not {type(policy).__name__}"
+            "save_model takes a marl_battlegrounds.Policy or System, not "
+            f"{type(policy).__name__}"
         )
     if not jax.tree.leaves(policy.variables):
         raise ValueError(
-            "This Policy's variables are empty, so the file would hold no weights. "
-            "Pass them: Policy(name, act, variables=weights)."
+            f"This {type(policy).__name__}'s variables are empty, so the file would "
+            "hold no weights. Pass them, for example Policy(name, act, "
+            "variables=weights)."
         )
 
 
-def _check_start(policy: Policy, folder: Path) -> None:
+def _check_start(policy: Policy | System, folder: Path) -> None:
     """Refuse untrained weights that are not finite; warn when the seed looks unused."""
     if not _finite(policy.variables):
         raise ValueError(
@@ -348,7 +344,7 @@ def _finite(weights: object) -> bool:
     )
 
 
-def _digest(policy: Policy) -> str:
+def _digest(policy: Policy | System) -> str:
     """Return the digest of a policy's weights, as its model file records it."""
     from marl_battlegrounds.evaluation.recording_identity import tree_digest
 
@@ -574,11 +570,12 @@ def _check_saves(  # pyright: ignore[reportUnusedFunction] - entry check's child
     return {**result, "choice": str(choice), "newest": newest, "detail": detail}
 
 
-def _write_model(source: Policy | Path, target: Path | None) -> None:
+def _write_model(source: Policy | System | Path, target: Path | None) -> None:
     """Write one model to ``target`` and check that it loads and is clean.
 
-    ``source`` is a model file, which is copied, or a ``Policy`` or a saved actor
-    folder, which is exported. With ``target=None`` a model file is only checked.
+    ``source`` is a model file, which is copied, or a ``Policy``, a ``System`` or a
+    saved actor folder, which is exported. With ``target=None`` a model file is only
+    checked.
     The file gets its name only when it passed, so a refused one leaves nothing.
 
     Raises
@@ -617,7 +614,7 @@ def _write_model(source: Policy | Path, target: Path | None) -> None:
 
 
 def _write_chosen(  # pyright: ignore[reportUnusedFunction] - entry train and pack
-    source: Policy | Path, target: Path
+    source: Policy | System | Path, target: Path
 ) -> None:
     """Write the model to enter like _write_model; refuse nan and infinity in it."""
     _write_model(source, target)

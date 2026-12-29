@@ -154,7 +154,14 @@ def test_each_deprecated_policy_warns_once_via_policy_and_load_method(
 
 @pytest.mark.parametrize(
     "name",
-    ("random", "tdm-alpha-v2", "tdm-beta-v2", "tdm-gamma-v2", "tdm-delta"),
+    (
+        "random",
+        "tdm-alpha-v2",
+        "tdm-beta-v2",
+        "tdm-gamma-v2",
+        "tdm-delta",
+        "tdm-relay-five",
+    ),
 )
 def test_recommended_and_random_policies_emit_no_warnings(
     monkeypatch: pytest.MonkeyPatch,

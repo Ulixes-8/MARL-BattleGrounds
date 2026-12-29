@@ -1,8 +1,9 @@
 """Scripted Team Deathmatch bots, newer obstacle-navigating and deprecated versions.
 
 Recommended for new Team Deathmatch work: ``tdm-alpha-v2``, ``tdm-beta-v2``,
-``tdm-gamma-v2`` and ``tdm-delta`` in ``fast_bots.py``, which find their way
-around obstacles better using precomputed corner-graph navigation.
+``tdm-gamma-v2`` and ``tdm-delta`` in ``fast_bots.py``, and ``tdm-relay-five``
+in ``relay_five.py``, which find their way around obstacles better using
+precomputed corner-graph navigation.
 
 Deprecated for new work: ``tdm-alpha``, ``tdm-beta`` and ``tdm-gamma`` (in
 ``alpha.py``, ``beta.py`` and ``gamma.py``). Do not choose them for new

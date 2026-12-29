@@ -18,7 +18,7 @@ mode branch stays a cond instead of a select over every mode.
 """
 
 from collections.abc import Callable
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import jax
 import jax.numpy as jnp
@@ -393,6 +393,14 @@ def test_make_refuses_a_supplied_red_zone_depth_without_a_map_or_with_env_config
     with pytest.raises(ValueError, match=r"^roster and rule inputs require map_id$"):
         make("tdm", red_zone_depth=red_zone_depth)
     make("tdm", env_config=config)
+
+
+def test_make_says_how_to_convert_numpy_numbers_and_names() -> None:
+    with pytest.raises(ValueError, match=r"not np\.int32\(3\).*int\(map_id\)"):
+        make("tdm", map_id=cast(Any, np.int32(3)), num_envs=2)
+    roster = cast(Any, [np.str_("mage")])
+    with pytest.raises(ValueError, match=r"np\.str_\('mage'\).*plain strings.*priest"):
+        make("tdm", map_id=3, num_envs=2, team_a_roster=roster)
 
 
 def test_make_refuses_an_unsupported_task_and_names_the_supported_ones() -> None:

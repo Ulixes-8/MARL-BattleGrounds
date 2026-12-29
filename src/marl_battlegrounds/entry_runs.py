@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -43,7 +44,6 @@ from marl_battlegrounds.entry import (
     _EXPORT_CODE,  # pyright: ignore[reportPrivateUsage]
     SEASON,
     SEEDS,
-    TEAM_REFUSAL,
     _Entry,  # pyright: ignore[reportPrivateUsage]
     _last_json,  # pyright: ignore[reportPrivateUsage]
     _package_version,  # pyright: ignore[reportPrivateUsage]
@@ -280,7 +280,8 @@ def _write_runs(output: Path, commit: str, folder: Path) -> str:
     ------
     ValueError
         A run is not complete, or another commit trained it: one line for each
-        problem, over all seeds. Or a model cannot be written.
+        problem, over all seeds. Or a model cannot be written, or two runs hold
+        the same last model or chose the same trained one.
     """
     runs: dict[int, _Run] = {}
     problems: list[str] = []
@@ -305,6 +306,7 @@ def _write_runs(output: Path, commit: str, folder: Path) -> str:
     with (folder / "saves.csv").open("w", encoding="utf-8", newline="") as table:
         rows = csv.writer(table, lineterminator="\n")
         rows.writerow(("seed", "step", "chosen", "file", "bytes", "sha256"))
+        owners: dict[frozenset[tuple[str, str]], int] = {}
         for seed, run in runs.items():
             (folder / f"seed-{seed}").mkdir()
             for step, source in run.models.items():
@@ -317,12 +319,35 @@ def _write_runs(output: Path, commit: str, folder: Path) -> str:
                 data = (folder / name).read_bytes()
                 digest = hashlib.sha256(data).hexdigest()
                 rows.writerow((seed, step, step == run.chosen, name, len(data), digest))
+            start, chosen, last = (
+                _parts(folder / f"seed-{seed}/step-{step:011_}.zip")
+                for step in (min(run.models), run.chosen, max(run.models))
+            )
+            # Runs may start from one released model and choose it, also a later save.
+            for parts in {last} | ({chosen} - {start}):
+                twin = owners.setdefault(parts, seed)
+                if twin != seed:
+                    raise ValueError(
+                        f"seed-{twin} and seed-{seed} hold the same trained model. "
+                        "Your train command must use ENTRY_SEED, so that every run is "
+                        "a new one"
+                    )
             print(
                 f"seed-{seed}: {len(run.models)} models, chosen at {run.chosen:,} "
                 "steps",
                 flush=True,
             )
     return f"{len(runs)} runs, {sum(len(run.models) for run in runs.values())} models"
+
+
+def _parts(path: Path) -> frozenset[tuple[str, str]]:
+    """Return the digests of a model file's program, weights and memory.
+
+    The part with the model's name is left out: a loop may write the seed there.
+    """
+    with zipfile.ZipFile(path) as file:
+        parts: dict[str, str] = json.loads(file.read("model.json"))["parts"]
+    return frozenset(item for item in parts.items() if item[0] != "actor_details.json")
 
 
 def _write_script(root: Path, entry: _Entry, target: Path) -> str:
@@ -339,7 +364,7 @@ def _write_script(root: Path, entry: _Entry, target: Path) -> str:
     Raises
     ------
     ValueError
-        ``load`` failed or returned a team System, or the file is not clean.
+        ``load`` failed, or the file is not clean.
     """
     exported = target.with_suffix(".export")
     done = subprocess.run(
@@ -352,11 +377,6 @@ def _write_script(root: Path, entry: _Entry, target: Path) -> str:
     result = _last_json(done.stdout)
     if done.returncode or result is None:
         raise ValueError(f"Exporting {entry.load} failed:\n{_tail(done.stderr)}")
-    if not result["exported"]:
-        raise ValueError(
-            f"{entry.load} returned a System that acts for the whole team. "
-            f"{TEAM_REFUSAL}"
-        )
     _write_model(exported, target)
     exported.unlink()
     return "1 model"
