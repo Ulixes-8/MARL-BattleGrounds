@@ -1,19 +1,19 @@
-"""Enter the leaderboard: start an entry, check it the way we will, and submit it.
+"""Enter the leaderboard: start an entry, check it and submit it.
 
-This module owns the three entry commands. The command line only parses and
-calls these functions (``python -m marl_battlegrounds entry new|check|submit``):
+The command line only parses and calls these functions (``python -m
+marl_battlegrounds entry new|check|submit``); ``entry_runs`` owns ``entry
+train`` and ``entry pack``:
 
 - ``new_entry`` writes a starter repository that trains the released Recurrent
   MAPPO recipe, runs ``git init`` and locks it with ``uv lock``.
-- ``check_entry`` checks one commit the way we check every entry, in nine
-  numbered steps. Steps 1 to 7 must pass on any machine and block
-  ``entry submit``. Steps 8 and 9 are measured here but decided on our
-  RTX 5090, so they never block. The result is saved under the repository's
-  ``.git`` folder, so it is never committed. Maintainers run the same function
-  for the intake test and for the official run.
-- ``submit_entry`` refuses unfinished work and the unchanged starter, then
-  opens the GitHub issue form with the method name, repository and commit
-  filled in.
+- ``check_entry`` checks in nine numbered steps that one commit installs,
+  trains, loads, exports and plays fast enough. Steps 1 to 8 must pass on any
+  machine and block ``entry submit``. Step 9 depends on the card, so it
+  never blocks. The result is saved under the repository's ``.git`` folder, so
+  it is never committed.
+- ``submit_entry`` refuses unfinished work, the unchanged starter and an
+  incomplete upload of the models, then opens the GitHub issue form with the
+  method name, repository, commit and models filled in.
 - ``play_limits`` measures the play limits: the system plays itself and we
   time it.
 
@@ -23,20 +23,23 @@ here wrong. Existing owners do the real work: the entry's own train command
 trains, ``load_factory`` (``module:function`` loading) loads, ``export_model``
 exports, ``models download`` fetches released models and training-opponent
 pools, ``huggingface_hub`` fetches outside ``hf://`` models (``released_models``
-owns released names and parses ``hf://`` addresses),
-``training.current_choice`` names a built-in run's choice, and ``evaluate``
-plays the games. Researcher code (install, train, load, export, play) always
-runs in child processes inside the entry's own locked environment, never in
-the caller's Python. This module is POSIX only (it stops process groups), like
-the rest of the package's run files.
+owns released names and parses ``hf://`` addresses), ``_entry_models`` saves,
+finds and tests a run's models (its ``save_model`` and ``chosen_model`` are
+public here), and ``evaluate`` plays the games. Researcher code (install, train,
+load, export, play) always runs in child processes inside the entry's own locked
+environment, never in the caller's Python. This module is POSIX only (it stops
+process groups), like the rest of the package's run files.
 """
 
 from __future__ import annotations
 
 import contextlib
+import csv
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -52,30 +55,54 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, NamedTuple, cast
 
 from marl_battlegrounds._browser import open_in_browser
+from marl_battlegrounds._compiler_options import early_launch_off_options
+from marl_battlegrounds._entry_models import (
+    STEPS_PER_MODEL,
+    chosen_model,
+    save_model,
+)
 from marl_battlegrounds.released_models import (
     RELEASE_ORGANIZATION,
     _full_name_hint,  # pyright: ignore[reportPrivateUsage]
+    _hub,  # pyright: ignore[reportPrivateUsage]
     _parse_address,  # pyright: ignore[reportPrivateUsage]
     _pool,  # pyright: ignore[reportPrivateUsage]
     _typed_name,  # pyright: ignore[reportPrivateUsage]
 )
 
-FORM_URL = "https://github.com/arm-2-lab/MARL-BattleGrounds/issues/new"
+FORM_URL = "https://github.com/Ulixes-8/MARL-BattleGrounds/issues/new"
 """The GitHub page that opens a new issue in the MARL-BattleGrounds repository."""
 
 FORM_TEMPLATE = "leaderboard_submission.yml"
 """The issue form's file name in ``.github/ISSUE_TEMPLATE``."""
 
-OFFICIAL_TRAIN_MINUTES = 600.0
-"""How long our official run trains each entry, in minutes (10 hours)."""
+SEASON = 2
+"""The leaderboard season that this version's entries are for."""
+
+SEEDS = (
+    232735,
+    238987,
+    417373,
+    562873,
+    579636,
+    602793,
+    613020,
+    716986,
+    831369,
+    970858,
+)
+"""The season's ten seeds, drawn at random: every entry trains one run with each."""
+
+MAX_TRAIN_HOURS = 4
+"""The most hours that one run of an entry may train on OFFICIAL_GPU."""
 
 OFFICIAL_GPU = "NVIDIA GeForce RTX 5090"
-"""The name JAX and nvidia-smi give our run's card. Step 9 decides only there."""
+"""The card the play limits are set for, as JAX and nvidia-smi name it."""
 
-MIN_GAME_STEPS_PER_SECOND = 5000
+MIN_GAME_STEPS_PER_SECOND = 15_000
 """The slowest allowed playing speed, in game steps per second (one tick of one
 game)."""
 
@@ -86,8 +113,17 @@ MAX_GPU_MEMORY_BYTES = 10 * 10**9
 PLAY_MAPS = (42, 43, 44, 45, 46)
 """The validation maps ``play_limits`` plays on."""
 
-ENTRY_TYPES = ("learned", "scripted", "hybrid", "language model")
+ENTRY_TYPES = ("learned", "scripted", "hybrid")
 """The entry types the table shows, as written in ``entry.yaml`` (any letter case)."""
+
+TEAM_REFUSAL = (
+    "export_model cannot write such models yet. Version 1.1.1, planned for January, "
+    "adds it; we announce it in the News on marl-battlegrounds.com. Develop your "
+    "method now, but train your ten runs after that update: installing it makes a new "
+    "commit, and the models belong to the commit that trained them. A per-agent "
+    "Policy can be exported now."
+)
+"""What an entry is told when its System acts for the whole team."""
 
 UV_INSTALL = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 """The one-line uv install for Linux and macOS, from uv's own guide."""
@@ -119,6 +155,9 @@ _REPO_PATTERN = "tdm-season-<N>-{}"
 _INSTALL_LIMIT = "Installing and downloading took more than 1 hour."
 _EXPORT_FILE = ".entry-check-model.zip"
 _HF_FOLDER = ".entry-check-hf"
+_HF_SITE = "https://huggingface.co/"
+_SCRIPT_FILE = "script.zip"
+_MOST_LINES = 10
 
 StepGroup = Literal["must pass", "measured here"]
 """Must-pass steps block ``entry submit``; measured-here steps never do."""
@@ -134,7 +173,7 @@ _STEPS: tuple[tuple[int, str, StepGroup], ...] = (
     (5, "The train command runs with downloads off, then stops", "must pass"),
     (6, "The load function returns a Policy or System", "must pass"),
     (7, "Export to a portable model file", "must pass"),
-    (8, "Something to enter saved within the training time", "measured here"),
+    (8, "The run saves the models that an entry sends", "must pass"),
     (9, "Play limits", "measured here"),
 )
 
@@ -151,9 +190,8 @@ class CheckStep:
     title : str
         What the step checks, in a few words.
     group : {"must pass", "measured here"}
-        Must-pass steps (1 to 7) block ``entry submit`` when they fail.
-        Measured-here steps (8 and 9) are decided on our RTX 5090 and never
-        block.
+        Must-pass steps (1 to 8) block ``entry submit`` until they pass. The
+        measured-here step (9) depends on the card and never blocks.
     status : {"passed", "failed", "skipped", "not measured"}
         "skipped" means the step did not run, for example because an earlier
         step failed or nothing was saved to check yet. "not measured" means
@@ -282,18 +320,18 @@ class EntryCheck:
 
     @property
     def must_pass(self) -> tuple[CheckStep, ...]:
-        """Steps 1 to 7: they must pass on any machine."""
+        """Steps 1 to 8: they must pass on any machine."""
         return tuple(step for step in self.steps if step.group == "must pass")
 
     @property
     def measured_here(self) -> tuple[CheckStep, ...]:
-        """Steps 8 and 9: measured on this machine, decided on our RTX 5090."""
+        """Step 9: measured on this machine; it depends on its card."""
         return tuple(step for step in self.steps if step.group == "measured here")
 
     @property
     def passed(self) -> bool:
-        """True when no must-pass step failed. Measured-here steps never count."""
-        return not any(step.status == "failed" for step in self.must_pass)
+        """True when every must-pass step passed. Step 9 never counts."""
+        return all(step.status == "passed" for step in self.must_pass)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the result as plain JSON values; ``entry submit`` reads it back."""
@@ -333,6 +371,11 @@ class _Entry:
     load: str
     entry_type: str
     starting_models: tuple[str, ...]
+
+    @property
+    def trains(self) -> bool:
+        """False for a Scripted entry: it is what its load function returns."""
+        return self.entry_type.lower() != "scripted"
 
 
 class _StepFailedError(RuntimeError):
@@ -475,8 +518,8 @@ def _repo_name(name: str) -> str:
     entry is sent to. The part is ``name`` in lowercase, with each run of
     characters other than ``a`` to ``z`` and ``0`` to ``9`` turned into one
     hyphen and the hyphens at both ends removed: "My_MAPPO" gives "my-mappo".
-    ``entry new`` and step 3 print it; the maintainers refuse a part another
-    entry already uses this season.
+    ``entry new`` and step 3 print it. No two entries of a season may share a
+    part.
 
     Raises
     ------
@@ -575,8 +618,7 @@ def _read_entry(folder: Path) -> _Entry:
         )
     if text["entry_type"].lower() not in ENTRY_TYPES:
         raise ValueError(
-            f"{_ENTRY_FILE}: entry_type must be Learned, Scripted, Hybrid or "
-            "Language Model"
+            f"{_ENTRY_FILE}: entry_type must be Learned, Scripted or Hybrid"
         )
     listed = data["starting_models"]
     if not isinstance(listed, list):
@@ -622,9 +664,44 @@ def _read_entry(folder: Path) -> _Entry:
 
 _STARTER_TRAIN = (
     "uv run python -m marl_battlegrounds.experiments.train method=mappo "
-    "pool=scripted 'validation_opponents=[tdm-alpha,tdm-beta,tdm-gamma]' "
-    "output_dir=runs/entry"
+    "pool=scripted 'validation_opponents="
+    "[tdm-alpha-v2,tdm-beta-v2,tdm-gamma-v2,tdm-delta]' "
+    'seed=$ENTRY_SEED "output_dir=$ENTRY_OUTPUT"'
 )
+
+
+def _reads_seed(root: Path, train: str) -> bool:
+    """Say whether the train command or a committed code file names ENTRY_SEED.
+
+    Markdown files and, at the top of the repository, ``entry.yaml`` and the two
+    dependency files do not count: the starter's own texts name it.
+    """
+    if "ENTRY_SEED" in train:
+        return True
+    places = ("**/*.md", _ENTRY_FILE, "pyproject.toml", "uv.lock")
+    command = ["git", "grep", "--quiet", "ENTRY_SEED", "--", "."]
+    command += [f":(top,exclude,glob){place}" for place in places]
+    return subprocess.run(command, cwd=root, check=False).returncode == 0
+
+
+def _run_variables(output: str, seed: int) -> dict[str, str]:
+    """Return the variables that ``entry check`` and ``entry train`` set for a run.
+
+    ``output`` is ``entry.yaml``'s output folder. ``ENTRY_SEED`` is the run's
+    seed and ``ENTRY_OUTPUT`` the folder it saves into, ``<output>/seed-<N>``,
+    relative to the top of the repository. ``XLA_FLAGS`` turns XLA's early launch
+    off for loops that the entrant compiles (see ``early_launch_off_options``).
+    This process's own flags follow and win, because XLA takes the last setting.
+    """
+    flags = [
+        f"--{name}={str(value).lower()}"
+        for name, value in early_launch_off_options().items()
+    ]
+    return {
+        "ENTRY_SEED": str(seed),
+        "ENTRY_OUTPUT": f"{output}/seed-{seed}",
+        "XLA_FLAGS": " ".join([*flags, os.environ.get("XLA_FLAGS", "")]).strip(),
+    }
 
 
 def _starter_files(name: str, project: str, version: str) -> dict[str, str]:
@@ -636,9 +713,9 @@ def _starter_files(name: str, project: str, version: str) -> dict[str, str]:
     train = json.dumps(_STARTER_TRAIN)
     return {
         "pyproject.toml": f"""\
-# This entry's dependencies. uv.lock pins every version, and our run installs
-# exactly those. On Linux it installs the CUDA 13 build of JAX, which our run
-# needs.
+# This entry's dependencies. uv.lock pins every version, so everyone who
+# installs this entry gets exactly those. On Linux it installs the CUDA 13
+# build of JAX.
 [project]
 name = "{project}"
 version = "0.1.0"
@@ -657,36 +734,41 @@ runs/
 __pycache__/
 """,
         _ENTRY_FILE: f"""\
-# Your leaderboard entry. `entry check` and our run read this file.
+# Your leaderboard entry. The `entry` commands read this file.
 
 # Your method's name: your submission's title, your name on the leaderboard
 # and the end of your Hugging Face repo's name. "My_MAPPO" becomes
 # tdm-season-<N>-my-mappo, where <N> is the season's number.
 name: {json.dumps(name)}
 
-# The one command our run trains with. Change it to train your own method:
-# `entry submit` refuses this starter's command. It must save its models in
-# the output folder below.
+# The command that trains one run. Change it to train your own method: `entry
+# train` refuses this starter's command. A shell (/bin/sh) runs it at the top of
+# this repository, once for each of the season's ten seeds, with two variables
+# that it must use unchanged: ENTRY_SEED, the seed, and ENTRY_OUTPUT, the folder
+# this run saves its models in. A training loop of your own saves them with
+# entry.save_model, see README.md.
 train: {train}
 
-# The folder the train command saves into, inside this repository. Save only
-# models there (logs go elsewhere), and commit nothing in it.
+# The folder that holds the ten runs, one folder for each seed, inside this
+# repository. Git must ignore it (see .gitignore).
 output: runs/entry
 
-# The function that loads the model your run chose, written as
+# The function that loads the model that a run chose, written as
 # module:function. It must finish within 10 minutes. This one is in
 # my_entry/__init__.py.
 load: my_entry:load
 
-# Learned, Scripted, Hybrid or Language Model, in any letter case. The
-# leaderboard shows it beside your entry.
+# Learned, Scripted or Hybrid, in any letter case. The leaderboard shows it
+# beside your entry. A Scripted entry trains nothing: it is what its load
+# function returns, and the train line above is not used.
 entry_type: learned
 
-# Every model your run needs from Hugging Face. Our run has no internet, so we
-# download these before it starts: each released model it trains with or
-# against, and each public outside model by its exact address. Your code must
-# load an outside model at that same commit. Files in this repository need no
-# line, and this starter needs none. To add some, write them like this:
+# Every model your runs need from Hugging Face. `entry check` downloads these
+# first and then trains without internet: list each released model you train
+# with or against, and each public outside model by its exact address. Your
+# code must load an outside model at that same commit. Files in this repository
+# need no line, scripted teams such as tdm-alpha-v2 come with the package and need
+# none either, and this starter needs none. To add some, write them like this:
 #   starting_models:
 #     - MARL-BattleGrounds/tdm-season-0-recurrent-ippo@final
 #     - MARL-BattleGrounds/tdm-season-0-results/training-opponents
@@ -694,75 +776,94 @@ entry_type: learned
 starting_models: []
 """,
         "my_entry/__init__.py": '''\
-"""Load this entry: the model its training run counts as its choice.
+"""Load this entry: the model that one training run chose to enter.
 
-The train command in entry.yaml writes its run to runs/entry. While it trains,
-training.current_choice names the best saved model so far; once it finishes,
-the model the trainer chose.
+It works for the built-in trainer and for a training loop of your own that saves
+its models with entry.save_model.
 """
 
+import os
 from pathlib import Path
 
 import marl_battlegrounds as marl_bgs
-from marl_battlegrounds import training
+from marl_battlegrounds import entry
 
-RUN = Path(__file__).resolve().parent.parent / "runs" / "entry"
+RUN = Path(__file__).resolve().parent.parent / os.environ.get(
+    "ENTRY_OUTPUT", "runs/entry/seed-FIRST_SEED"
+)
 
 
-def load() -> marl_bgs.System:
-    """Return this entry's chosen model as a System.
-
-    Raises
-    ------
-    RuntimeError
-        The run has saved no choice yet. Its first one comes with its first
-        validation, about 4 million steps in.
-    """
-    choice = training.current_choice(RUN)
-    if choice is None:
-        raise RuntimeError(f"No choice saved yet in {RUN}; train longer first.")
-    return training.load_system(choice)
-''',
+def load() -> marl_bgs.Policy | marl_bgs.System:
+    """Return this entry's chosen model."""
+    return marl_bgs.load_method(str(entry.chosen_model(RUN)))
+'''.replace("FIRST_SEED", str(SEEDS[0])),
         "README.md": f"""\
 # {name}
 
 A MARL-BattleGrounds leaderboard entry, made by `entry new`. It trains the
-released Recurrent MAPPO recipe against itself, its past saves and the three
+released Recurrent MAPPO recipe against itself, its past saves and the four
 scripted bots.
 
 ## Enter It
 
-Read the [rules](https://github.com/arm-2-lab/MARL-BattleGrounds/blob/main/docs/tournament_rules.md)
+Read the [rules](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournament_rules.md)
 first. Then put your own method in: change the `train` command in
-`entry.yaml`, and `my_entry/` if your run saves its models another way.
-`entry submit` refuses the starter unchanged. A copy that changes only its
+`entry.yaml`.
+`entry train` refuses the starter unchanged. A copy that changes only its
 settings, such as the seed, is a duplicate, and we skip it.
 
 Then, in this folder:
 
 ```sh
 git add . && git commit -m "My method"
-uv run python -m marl_battlegrounds entry check     # check it the way we will
+uv run python -m marl_battlegrounds entry check     # check your commit
 git remote add origin <your GitHub repository URL>  # once
 git push -u origin HEAD
-uv run python -m marl_battlegrounds entry submit    # open the submission form
+uv run python -m marl_battlegrounds entry train     # train the ten seeds
+uv run python -m marl_battlegrounds entry pack      # build the folder to upload
 ```
 
-No training at home is needed. `entry check` installs your commit in a fresh
-folder, trains it for 15 minutes, then loads and exports your model and
-measures its play speed; our run trains it for up to
-{OFFICIAL_TRAIN_MINUTES / 60:g} hours. To train at home anyway, run the
-`train` command in `entry.yaml`.
+`entry pack` says what is missing. When nothing is, it prints the last two
+commands: one uploads the folder to Hugging Face, the other opens the
+submission form.
+
+`entry check` installs your commit in a fresh folder, trains the first seed for
+15 minutes, then loads and exports your model and measures its play speed. Run
+it before you train: `entry pack` takes only runs that the submitted commit
+trained, so a repair after training means training again. Season {SEASON}'s
+seeds are {", ".join(map(str, SEEDS))}. With several
+cards, train one seed on each with `entry train --seed {SEEDS[0]}` and so on, then
+copy the ten folders in `runs/entry` next to each other.
+
+## A Training Loop of Your Own
+
+Every entry sends the models of its runs, so your loop must save them. Three calls
+do it, with the right file names, in the right folder:
+
+```python
+from marl_battlegrounds import entry
+
+entry.save_model(policy, 0)                              # once, before training starts
+entry.save_model(policy, steps)                          # after every update
+entry.save_model(best_policy, best_steps, chosen=True)   # the model you want to enter
+```
+
+`policy` is a `marl_bgs.Policy`, made anew from your current weights for each call.
+`steps` counts the game steps this model has trained for, over all parallel games.
+`entry.save_model` keeps the first model of every 5 million steps, and the first one
+whose weights have changed, and skips the rest. It reads `ENTRY_OUTPUT` itself.
+`entry check` tests these models. [entry_loop.py]({_LOOP_URL}) is a complete loop to
+copy. `load` in `my_entry/` finds your models without a change.
 
 ## About This Starter
 
-- It trains for 250,675,200 game steps, and its validation games add at most
-  1,065,600 more, so it stays under the limit of 255 million.
+- Each run trains for 250,675,200 game steps, and its validation games add at
+  most 1,920,000 more, so it stays under the limit of 255 million.
 - It exports a model at every save, every 409,600 steps
-  (`retain_all_actors: true`). The rules ask for one at least every 5 million
-  steps, so your method must save that often too.
-- The output folder must be new or empty. For a second run at home, change
-  `runs/entry` everywhere in `entry.yaml` and in `my_entry/__init__.py`.
+  (`retain_all_actors: true`), and an entry sends one for every 5 million steps.
+  Keep that setting, or the models that an entry sends are deleted.
+- A run's folder must be new or empty. To train a seed again, delete its
+  folder first.
 """,
     }
 
@@ -771,7 +872,7 @@ def new_entry(path: str | os.PathLike[str], *, name: str | None = None) -> Path:
     """Write a starter entry in a new folder, make it a Git repository and lock it.
 
     The starter trains the released Recurrent MAPPO recipe against the
-    scripted pool (itself, its past saves and the three scripted bots) and is
+    scripted pool (itself, its past saves and the four scripted bots) and is
     meant to pass ``entry check`` on an RTX 5090. ``entry submit`` refuses it
     until its train command changes.
 
@@ -905,7 +1006,7 @@ def _own_environment() -> dict[str, str]:
     ``PYTHONHOME`` would run the entry's code in another Python environment;
     ``HF_HUB_CACHE`` and ``HUGGINGFACE_HUB_CACHE`` would let it read models
     from a shared cache instead of the check's fresh ``HF_HOME``, so an
-    undeclared model could pass here and fail in the official run.
+    undeclared model could pass here and fail on another computer.
     """
     return {
         key: value for key, value in os.environ.items() if key not in _FOREIGN_SETTINGS
@@ -915,9 +1016,9 @@ def _own_environment() -> dict[str, str]:
 def entry_environment(clone: Path, *, offline: bool) -> dict[str, str]:
     """Return the environment for a child that runs in a clone's own environment.
 
-    ``check_entry`` gives it to every child that runs the entry's code, and a
-    maintainers' script that runs more of the entry's code after a check (for
-    example an export) must use it too, so both see the same model cache.
+    ``check_entry`` gives it to every child that runs the entry's code. A
+    script that runs more of that code after a check (for example an export)
+    must use it too, so both see the same model cache.
 
     Parameters
     ----------
@@ -927,7 +1028,7 @@ def entry_environment(clone: Path, *, offline: bool) -> dict[str, str]:
         model cache that step 4 fills.
     offline : bool
         True sets ``HF_HUB_OFFLINE=1``, ``UV_OFFLINE=1`` and
-        ``WANDB_MODE=offline``, as in steps 5 to 9 and our run. False removes
+        ``WANDB_MODE=offline``, as in steps 5 to 9. False removes
         all three, even when this process has them.
 
     Returns
@@ -968,8 +1069,8 @@ def _released_package(lock: Mapping[str, Any]) -> str:
     (``https://files.pythonhosted.org/``), so ``uv sync --locked`` can only
     install the published package. Any released version passes, older or
     newer than the one running the check: whether an older release still
-    suits a season is the maintainers' call, not this check's. Step 4 calls
-    this before installing. It reads only ``lock``: no network and no files.
+    suits a season is not this check's question. Step 4 calls this before
+    installing. It reads only ``lock``: no network and no files.
 
     Parameters
     ----------
@@ -1025,7 +1126,23 @@ def _released_package(lock: Mapping[str, Any]) -> str:
     return ", ".join(sorted(versions))
 
 
+def _is_outside(model: str) -> bool:
+    """Say if a starting model is another owner's ``hf://`` address.
+
+    False for a released name and for a MARL-BattleGrounds address, which the
+    entry's own marl-battlegrounds downloads (see _Checker.step_4).
+    """
+    if not model.startswith("hf://"):
+        return False
+    owner = _parse_address(model).repo.split("/")[0]
+    return owner.lower() != RELEASE_ORGANIZATION.lower()
+
+
 # Child programs run inside the entry's environment with ``python -c``.
+_LOOP_URL = (
+    "https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/"
+    "examples/your_method/entry_loop.py"
+)
 _LOAD_CODE = """\
 import json, sys
 from marl_battlegrounds._method_loading import load_factory
@@ -1035,8 +1152,10 @@ print(json.dumps({"kind": "Policy" if isinstance(method, Policy) else "System"})
 """
 _EXPORT_CODE = """\
 import json, sys
+from pathlib import Path
 from marl_battlegrounds import export_model
 from marl_battlegrounds._method_loading import load_factory
+from marl_battlegrounds._entry_models import _write_model
 from marl_battlegrounds.evaluation.policy_execution import Policy
 source, target = sys.argv[1], sys.argv[2]
 if ":" in source and "/" not in source:
@@ -1044,7 +1163,9 @@ if ":" in source and "/" not in source:
     if not isinstance(source, Policy):
         print(json.dumps({"exported": False}))
         raise SystemExit(0)
-export_model(source, target)
+    export_model(source, target)
+else:
+    _write_model(Path(source), Path(target))
 print(json.dumps({"exported": True}))
 """
 _FETCH_CODE = """\
@@ -1066,15 +1187,11 @@ else:
 if not found:
     sys.exit(f"{sys.argv[1]} has no file or folder {address.path} at that commit.")
 """
-_CHOICE_CODE = """\
+_SAVES_CODE = """\
 import json, sys
 from pathlib import Path
-run = Path(sys.argv[1])
-builtin, choice = (run / "run_details.json").is_file(), None
-if builtin:
-    from marl_battlegrounds.training import current_choice
-    choice = current_choice(run)
-print(json.dumps({"builtin": builtin, "choice": choice and str(choice)}))
+from marl_battlegrounds._entry_models import _check_saves
+print(json.dumps(_check_saves(Path(sys.argv[1]), int(sys.argv[2]))))
 """
 _PLAY_CODE = """\
 import json, sys
@@ -1093,7 +1210,7 @@ class _Checker:
     One checker serves one call. ``work`` is the call's work folder (temporary,
     or the kept folder); the clone goes to ``work/entry`` and its Hugging Face
     cache to ``entry/.entry-check-hf``. ``bundle`` is where step 2 keeps a copy
-    of the commit (maintainers only), or None. ``sandbox`` seals every child
+    of the commit (with ``repository``), or None. ``sandbox`` seals every child
     that runs the entry's code (see check_entry), or None. ``machine`` is the
     record's GPU label (see _machine), used only when step 9 has no reading.
     """
@@ -1115,7 +1232,6 @@ class _Checker:
         self.entry: _Entry | None = None
         self.stopped = False
         self.train_seconds = 0.0
-        self.builtin_run = False
         self.choice: Path | None = None
         self.play: PlayLimits | None = None
         self.steps: dict[int, CheckStep] = {}
@@ -1157,6 +1273,14 @@ class _Checker:
         prefix = () if self.sandbox is None else self.sandbox(self.clone, online)
         return [*prefix, *command]
 
+    def environment(self) -> dict[str, str]:
+        """Return the offline environment of steps 5 to 7: the first seed's run."""
+        assert self.entry is not None
+        return {
+            **entry_environment(self.clone, offline=True),
+            **_run_variables(self.entry.output, SEEDS[0]),
+        }
+
     def python(
         self,
         code: str,
@@ -1175,7 +1299,7 @@ class _Checker:
         code_out, out, err = _run(
             self.sealed(command, online=False),
             cwd=self.clone,
-            env={**entry_environment(self.clone, offline=True), **(extra or {})},
+            env={**self.environment(), **(extra or {})},
             timeout=timeout,
         )
         return code_out, _last_json(out) if code_out == 0 else None, _tail(err)
@@ -1194,7 +1318,7 @@ class _Checker:
         if changes:
             raise _StepFailedError(
                 "Commit or remove these changes first: "
-                + "; ".join(line[3:] for line in changes[:5])
+                + "; ".join(line.split(maxsplit=1)[1] for line in changes[:5])
                 + ("; ..." if len(changes) > 5 else "")
             )
         return f"Commit {self.commit}."
@@ -1243,19 +1367,27 @@ class _Checker:
                 f"The commit already has files in the output folder "
                 f"{self.entry.output}; the run needs it new or empty."
             )
+        if self.entry.trains and not _reads_seed(self.clone, self.entry.train):
+            raise _StepFailedError(
+                "Neither the train command nor your code names ENTRY_SEED, so all ten "
+                'runs would be the same. Read it with int(os.environ["ENTRY_SEED"]), '
+                "or write $ENTRY_SEED in the train command."
+            )
         return (
             f"Method {self.entry.name!r} (Hugging Face repo "
             f"{_REPO_PATTERN.format(self.entry.repo)}); load {self.entry.load}."
         )
 
     def step_4(self) -> str:
-        """Check the locked marl-battlegrounds, install, then fetch the models.
+        """Check the locked marl-battlegrounds, install, and fetch the models.
 
-        Before installing, uv.lock must exist and install a released
-        marl-battlegrounds from PyPI (``_released_package``). Then
-        ``uv sync --locked`` runs with the GPU hidden, uv.lock must hold a CUDA
-        build of JAX, and every starting model is downloaded (see fetch). The
-        install and every download share one hour.
+        Before installing, uv.lock must exist, install a released
+        marl-battlegrounds from PyPI (``_released_package``) and hold a CUDA
+        build of JAX, and other owners' starting models are downloaded into a
+        new HF_HOME. Then ``uv sync --locked`` runs with the GPU hidden, and
+        the entry's own package downloads the released models (see
+        fetch_outside and fetch_released). The install and every download share
+        one hour.
         """
         assert self.entry is not None
         if shutil.which("uv") is None:
@@ -1271,66 +1403,73 @@ class _Checker:
             )
         lock = tomllib.loads(lock_file.read_text(encoding="utf-8"))
         version = _released_package(lock)
-        env = _own_environment()
-        env["CUDA_VISIBLE_DEVICES"] = ""
-        started = time.monotonic()
-        deadline = started + _INSTALL_SECONDS
-        code, _, err = _run(
-            self.sealed(["uv", "sync", "--locked"], online=True),
-            cwd=self.clone,
-            env=env,
-            timeout=_INSTALL_SECONDS,
-        )
-        seconds = time.monotonic() - started
-        if code is None:
-            raise _StepFailedError(_INSTALL_LIMIT)
-        if code != 0:
-            raise _StepFailedError(f"uv sync --locked failed:\n{_tail(err)}")
-        # uv sync --locked never rewrites uv.lock, so the parse above still holds.
         packages = cast(list[dict[str, object]], lock.get("package", []))
         if not {str(item.get("name")) for item in packages} & _CUDA_JAX:
             raise _StepFailedError(
                 "uv.lock installs no CUDA build of JAX. On Linux, depend on "
                 "marl-battlegrounds[cuda13] (or cuda12), then run uv lock."
             )
-        self.hf_home.mkdir(parents=True, exist_ok=True)
-        if self.hf_home.is_symlink():
-            # The install ran entry code; our own downloads must not follow it out.
-            raise _StepFailedError(f"The install made {_HF_FOLDER} a link.")
-        for model in self.entry.starting_models:
-            self.fetch(model, deadline)
+        if os.path.lexists(self.hf_home):
+            raise _StepFailedError(
+                f"Remove {_HF_FOLDER} from the repository: the check makes it."
+            )
+        self.hf_home.mkdir()
+        deadline = time.monotonic() + _INSTALL_SECONDS
+        models = self.entry.starting_models
+        outside = [model for model in models if _is_outside(model)]
+        # These run outside the sandbox, so they come before any entry code: a
+        # link it left in HF_HOME would lead them out of the clone.
+        for model in outside:
+            self.fetch_outside(model, deadline)
+        started = time.monotonic()
+        self.child(
+            self.sealed(["uv", "sync", "--locked"], online=True),
+            "uv sync --locked",
+            deadline,
+            cwd=self.clone,
+            env={**_own_environment(), "CUDA_VISIBLE_DEVICES": ""},
+        )
+        seconds = time.monotonic() - started
+        for model in models:
+            if model not in outside:
+                self.fetch_released(model, deadline)
         return (
             f"marl-battlegrounds {version} from PyPI. Installed in "
             f"{seconds / 60:.1f} minutes without the GPU; "
-            f"{len(self.entry.starting_models)} starting models downloaded."
+            f"{len(models)} starting models downloaded."
         )
 
-    def fetch(self, model: str, deadline: float) -> None:
-        """Download one starting model into the check's HF_HOME (step 4).
+    def fetch_outside(self, model: str, deadline: float) -> None:
+        """Download another owner's ``hf://`` model into the check's HF_HOME.
 
-        A MARL-BattleGrounds name or address goes through the entry's own
-        ``models download``, sealed with the network on, then once more
-        offline: a name the entry's package does not fix to one commit cannot
-        load in our offline run, so step 4 fails it now with released_models'
-        own advice. Any other owner's ``hf://`` address is fetched by the
-        check's own Python in a child (no entry code runs): one
-        ``snapshot_download`` of the path (a file, a folder, or ``*`` for the
-        whole repo) at its commit, with no token, so only public files pass,
-        and a path with no files fails. Every child stops when step 4's hour
-        ends.
+        The check's own Python does it in a child with no sandbox, so step 4
+        calls this before any entry code runs, and nothing of the clone is on
+        the child's ``PATH``. It is one ``snapshot_download`` of the path (a
+        file, a folder, or ``*`` for the whole repo) at its commit, with no
+        token, so only public files pass, and a path with no files fails. The
+        child stops when step 4's hour ends.
         """
-        address = _parse_address(model) if model.startswith("hf://") else None
-        if address is not None:
-            owner = address.repo.split("/")[0]
-            if owner.lower() != RELEASE_ORGANIZATION.lower():
-                self.child(
-                    [sys.executable, "-I", "-c", _FETCH_CODE, model],
-                    f"Downloading {model}",
-                    deadline,
-                    cwd=self.work,
-                    env=entry_environment(self.clone, offline=False),
-                )
-                return
+        self.child(
+            [sys.executable, "-I", "-c", _FETCH_CODE, model],
+            f"Downloading {model}",
+            deadline,
+            cwd=self.work,
+            env={
+                **_own_environment(),
+                "HF_HOME": str(self.hf_home),
+                "HF_HUB_OFFLINE": "0",
+            },
+        )
+
+    def fetch_released(self, model: str, deadline: float) -> None:
+        """Download a MARL-BattleGrounds name or address into the check's HF_HOME.
+
+        It goes through the entry's own ``models download``, sealed with the
+        network on, then once more offline: a name the entry's package does not
+        fix to one commit cannot load offline, so step 4 fails it
+        now with released_models' own advice. Both children stop when step 4's
+        hour ends.
+        """
         command = ["uv", "run", "--no-sync", "python", "-m", "marl_battlegrounds"]
         download = [*command, "models", "download", model]
         for offline in (False, True):
@@ -1367,6 +1506,8 @@ class _Checker:
     def step_5(self) -> str:
         """Train offline for train_minutes, then stop the run's process group."""
         assert self.entry is not None
+        if not self.entry.trains:
+            return "Not needed: a Scripted entry trains nothing."
         log_path = self.work / "train.log"
         calm = True
         started = time.monotonic()
@@ -1374,7 +1515,7 @@ class _Checker:
             process = subprocess.Popen(
                 self.sealed(["/bin/sh", "-c", self.entry.train], online=False),
                 cwd=self.clone,
-                env=entry_environment(self.clone, offline=True),
+                env=self.environment(),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -1404,8 +1545,7 @@ class _Checker:
                 f"{self.train_seconds / 60:.1f} minutes."
             )
         return (
-            f"Trained for {self.train_minutes:g} minutes with downloads off "
-            "(our run is offline), then "
+            f"Trained for {self.train_minutes:g} minutes with downloads off, then "
             + (
                 "stopped within 60 seconds of the stop signal."
                 if calm
@@ -1413,48 +1553,62 @@ class _Checker:
             )
         )
 
-    def find_choice(self) -> None:
-        """Ask the trainer's own ranking for a built-in run's choice (before step 6).
+    def step_8(self) -> str | None:
+        """Test the run's saved models by the rules of ``entry pack``.
 
-        A built-in run is an output folder with ``run_details.json``; its
-        choice is what ``training.current_choice`` names, or None. The entry's
-        run wrote those files, so a sealed child reads them, never this
-        process.
+        Also notes the model to enter, for step 7. Returns the step's detail, or
+        None when a built-in run has not chosen a model yet. The entry's run
+        wrote that folder and may have made it a link, so a sealed child reads
+        it, never this process.
 
         Raises
         ------
-        RuntimeError
-            The child failed or ran past 10 minutes; the message has its last
-            lines of error output.
+        _StepFailedError
+            The run lacks a model that an entry sends, a file does not load, or
+            the child failed or ran past 10 minutes.
         """
         assert self.entry is not None
-        run = str(self.clone / self.entry.output)
-        _, result, err = self.python(_CHOICE_CODE, run, timeout=_LOAD_SECONDS)
+        variables = self.environment()
+        folder = variables["ENTRY_OUTPUT"]
+        _, result, err = self.python(
+            _SAVES_CODE,
+            str(self.clone / folder),
+            variables["ENTRY_SEED"],
+            timeout=_LOAD_SECONDS,
+        )
         if result is None:
-            raise RuntimeError(
-                err or f"no answer within {_LOAD_SECONDS / 60:g} minutes"
+            raise _StepFailedError(
+                f"The models in {folder} could not be read:\n"
+                + (err or f"no answer within {_LOAD_SECONDS / 60:g} minutes")
             )
-        self.builtin_run = bool(result["builtin"])
-        self.choice = None if result["choice"] is None else Path(result["choice"])
+        if result["fault"]:
+            raise _StepFailedError(f"{folder}: {result['fault']}")
+        if result["choice"] is None:
+            return None
+        self.choice = Path(result["choice"])
+        return f"{result['detail']}{self.pace(int(result['newest']))}"
 
-    def saved(self) -> str | None:
-        """Step 8's detail when the run saved something to enter, else None.
+    def pace(self, newest: int) -> str:
+        """Say what a stopped run's counted steps make in MAX_TRAIN_HOURS.
 
-        A built-in run must have a choice; an own training loop must have
-        written something into its output folder, which is why that folder
-        holds saved models only.
+        ``newest`` is the step of the run's last model. The next stretch has none
+        yet, so the run counted at least ``newest`` steps and fewer than the start
+        of that stretch.
         """
-        assert self.entry is not None
-        if self.builtin_run:
+        if not self.stopped:
+            return ""
+        full = MAX_TRAIN_HOURS * 3600.0 / self.train_seconds / 1e6
+        below = (newest // STEPS_PER_MODEL + 1) * STEPS_PER_MODEL * full
+        if newest < STEPS_PER_MODEL:
             return (
-                None
-                if self.choice is None
-                else f"The run's choice is {self.choice.name}."
+                f" That is fewer than {below:,.0f} million steps in {MAX_TRAIN_HOURS} "
+                "hours on this computer. If you expect more, steps must count all "
+                "parallel games."
             )
-        output = self.clone / self.entry.output
-        if output.is_dir() and any(output.iterdir()):
-            return f"The output folder {self.entry.output} holds the run's saves."
-        return None
+        return (
+            f" That makes {newest * full:,.0f} to {below:,.0f} million steps in "
+            f"{MAX_TRAIN_HOURS} hours on this computer."
+        )
 
     def step_6(self) -> str:
         """Call the load function in a fresh process, within 10 minutes."""
@@ -1488,8 +1642,8 @@ class _Checker:
             raise _StepFailedError(f"Exporting failed:\n{err}")
         if not result["exported"]:
             raise _StepFailedError(
-                f"{self.entry.load} returned a team System: return a per-agent "
-                "Policy so we can export it."
+                f"{self.entry.load} returned a System that acts for the whole "
+                f"team. {TEAM_REFUSAL}"
             )
         from marl_battlegrounds.released_models import (
             _local_path_findings,  # pyright: ignore[reportPrivateUsage]
@@ -1526,16 +1680,16 @@ class _Checker:
         )
 
     def step_9(self) -> tuple[StepStatus, str]:
-        """Time the exported model (the file our games play) with deterministic XLA.
+        """Time the exported model (the file that plays) with deterministic XLA.
 
         A fresh child of this process's own Python plays the check's copy,
         ``work/model.zip``, so no entry code runs and the reading cannot be
         forged by the entry.
 
-        Only a reading on OFFICIAL_GPU, the card our run uses, with its memory
-        known, passes or fails; any other reading is "not measured". A crash
-        or games past 30 minutes fail on that card (named by ``machine``) and
-        are "not measured" elsewhere.
+        Only a reading on OFFICIAL_GPU with its memory known passes or fails;
+        any other reading is "not measured". A crash or games past 30 minutes
+        fail on that card (named by ``machine``) and are "not measured"
+        elsewhere.
         """
         assert self.entry is not None
         flags = f"{os.environ.get('XLA_FLAGS', '')} {_DETERMINISTIC}".strip()
@@ -1555,12 +1709,12 @@ class _Checker:
                 else f"The play check failed:\n{_tail(err)}"
             )
             if self.machine != OFFICIAL_GPU:
-                return "not measured", problem + " We decide this on our RTX 5090."
+                return "not measured", problem + " This counts only on an RTX 5090."
             return "failed", problem
         if not result["on_gpu"]:
             return "not measured", (
-                f"No GPU here (JAX found {result['device']}). We measure this on "
-                "our RTX 5090."
+                f"No GPU here (JAX found {result['device']}). This counts only on "
+                "an RTX 5090."
             )
         self.play = PlayLimits(
             **{key: result[key] for key in PlayLimits.__dataclass_fields__}
@@ -1573,52 +1727,45 @@ class _Checker:
             + " of GPU memory (at most 10 GB allowed)."
         )
         if self.play.device != OFFICIAL_GPU:
-            return "not measured", detail + " We decide this on our RTX 5090."
+            return "not measured", detail + " This counts only on an RTX 5090."
         if peak is None:
             return "not measured", detail + " The GPU did not report its memory."
         return ("passed" if self.play.within_limits else "failed"), detail
 
     def after_training(self) -> None:
-        """Run steps 6 to 9 once step 5 passed.
+        """Run steps 6 to 9 once step 5 passed; step 8 comes first.
 
-        When the run saved nothing to enter (see saved), steps 6, 7 and 9
-        wait (are skipped, not failed) if step 5 stopped it at its time limit,
-        and step 8 says so; a run that ended by itself with nothing saved
-        fails step 6. A run whose records or output folder cannot be read
-        fails step 6. An error in step 9 itself (for example from the
+        Steps 6, 7 and 9 need a model. They wait (are skipped, not failed) while
+        a built-in run that step 5 stopped has not chosen one yet, and step 8 says
+        so. A run that ended by itself without a choice fails step 8. A Scripted
+        entry has no run to read. An error in step 9 itself (for example from the
         sandbox) fails step 9.
         """
         assert self.entry is not None
-        try:
-            self.find_choice()
-            saved = self.saved()
-        except Exception as error:
-            self.record(6, "failed", f"The run's records could not be read: {error}")
-            self.skip_rest()
-            return
-        if saved is None and not self.stopped:
-            self.record(
-                6,
-                "failed",
-                f"The train command ended after {self.train_seconds / 60:.1f} "
-                f"minutes with nothing saved to enter in {self.entry.output}.",
-            )
-            self.skip_rest()
-            return
+        saved: str | None = "Not needed: a Scripted entry saves nothing."
+        if self.entry.trains:
+            try:
+                saved = self.step_8()
+                if saved is None and not self.stopped:
+                    raise _StepFailedError(
+                        f"The train command ended after {self.train_seconds / 60:.1f} "
+                        "minutes, before the run chose a model to enter."
+                    )
+            except Exception as error:
+                self.record(8, "failed", str(error))
+                self.skip_rest()
+                return
         if saved is None:
-            waiting = "Not checked: nothing was saved to enter yet (see step 8)."
-            later = (
-                f" Our run trains for up to {OFFICIAL_TRAIN_MINUTES / 60:g} hours."
-                if self.train_minutes < OFFICIAL_TRAIN_MINUTES
-                else ""
-            )
+            waiting = "Not run: the run has not chosen a model yet (see step 8)."
             self.record(6, "skipped", waiting)
             self.record(7, "skipped", waiting)
             self.record(
                 8,
                 "not measured",
-                f"Nothing saved to enter in {self.train_minutes:g} minutes of "
-                f"training.{later}",
+                f"The run chose no model to enter in {self.train_minutes:g} minutes. "
+                "The built-in trainer chooses its first one at its first validation: "
+                "give a slower computer more time, for example with --train-minutes "
+                "60. A loop of your own saves its models with entry.save_model.",
             )
             self.record(9, "skipped", waiting)
             return
@@ -1643,11 +1790,11 @@ def check_entry(
     sandbox: Callable[[Path, bool], Sequence[str]] | None = None,
     keep_folder: str | os.PathLike[str] | None = None,
 ) -> EntryCheck:
-    """Check one commit of an entry the way we will, and save the result.
+    """Check that one commit of an entry works, and save the result.
 
-    Steps 1 to 7 must pass on any machine; they block ``entry submit``.
-    Steps 8 and 9 are measured here and decided on our RTX 5090; they never
-    block. Each step prints one line as it finishes.
+    Steps 1 to 8 must pass on any machine; they block ``entry submit``.
+    Step 9 depends on the card, so it never blocks. Each step prints one
+    line as it finishes.
 
     1. The tree is clean and the commit is recorded.
     2. A fresh clone of that commit, with no committed link that points
@@ -1657,32 +1804,34 @@ def check_entry(
        ``starting_models`` (1.0.3's ``training_maps`` and ``config`` are
        ignored), and the output folder holds no committed files.
     4. ``uv.lock`` installs a released marl-battlegrounds from PyPI, any
-       version (checked before installing); ``uv sync --locked`` with the
-       GPU hidden; ``uv.lock`` holds a CUDA build of JAX; every starting
-       model is downloaded into a fresh ``HF_HOME`` in the clone. A released
-       name must also load offline: one the locked package does not fix to a
-       commit fails here with the advice to list its exact ``hf://``
-       address, in ``starting_models`` and wherever the run names it. An
-       outside path with no files fails. The install and the downloads share
+       version, and holds a CUDA build of JAX (checked before installing); ``uv
+       sync --locked`` with the GPU hidden; every starting model is downloaded
+       into a fresh ``HF_HOME`` in the clone, other owners' models before the
+       install. A released name must also load offline: one the locked package
+       does not fix to a commit fails here with the advice to list its exact
+       ``hf://`` address, in ``starting_models`` and wherever the run names it.
+       An outside path with no files fails. The install and the downloads share
        1 hour.
-    5. The train command runs for ``train_minutes`` with ``HF_HUB_OFFLINE=1``,
-       then gets a stop signal (SIGINT) to its process group, 60 seconds'
-       grace, then a kill.
+    5. The train command runs the first of SEEDS (see
+       ``entry_runs.train_entry``) for ``train_minutes`` with
+       ``HF_HUB_OFFLINE=1``, then gets a stop signal (SIGINT) to its process
+       group, 60 seconds' grace, then a kill. A Scripted entry trains nothing,
+       so steps 5 and 8 pass without a run.
     6. The load function, in a fresh process, returns a Policy or System
        within 10 minutes.
-    7. Export to a portable model file: from the actor folder
-       ``training.current_choice`` names when the output is a built-in run
-       (read by a sealed child), else from the Policy that the load function
-       returns. The file must be a plain file, not a link, and must name no
-       folder on this computer.
-    8. Something to enter was saved: a built-in run's choice (never its
-       step-0 save), or files in an own training loop's output folder. When
-       step 5 stopped the run before it saved anything (a slower card may
-       not reach the first save), steps 6, 7 and 9 wait and step 8 is "not
-       measured"; a run that ended by itself with nothing saved fails step 6.
-    9. ``play_limits`` on the check's copy of the exported file, the one our
-       games play, in a fresh child of this Python (no entry code runs), with
-       XLA's deterministic mode.
+    7. Export to a portable model file: the model that the run chose (see
+       ``chosen_model``), or for a Scripted entry the Policy that the
+       load function returns. The file must be a plain file, not a link, and
+       must name no folder on this computer.
+    8. The run's models so far pass the rules of ``entry pack``: one saved
+       before training, one for each later 5 million game steps, and every file
+       of an own training loop loads. This runs before steps 6 and 7. When step
+       5 stopped a built-in run before its first choice (a slower card may not
+       reach it), steps 6, 7 and 9 wait and step 8 is "not measured"; a run
+       that ended by itself without a choice fails.
+    9. ``play_limits`` on the check's copy of the exported file, in a fresh
+       child of this Python (no entry code runs), with XLA's deterministic
+       mode.
        Its reading passes or fails only on the desktop RTX 5090
        (OFFICIAL_GPU) when the card reports its memory; anywhere else it is
        "not measured" with the reading or the error. A crash, or games that
@@ -1695,17 +1844,16 @@ def check_entry(
         its last commit is checked. With ``repository``: the folder that gets
         the record and the kept copy of the commit.
     repository : str or None, default=None
-        For maintainers: the URL (or path) of a repository to clone. Give it
-        together with ``commit``. Step 1 then checks only the commit's form.
+        The URL (or path) of a repository to clone. Give it together with
+        ``commit``. Step 1 then checks only the commit's form.
     commit : str or None, default=None
         The full 40-character commit SHA to check, with ``repository``.
     train_minutes : float, default=15.0
-        How long step 5 trains, in minutes: 15 for the check,
-        OFFICIAL_TRAIN_MINUTES (600) for our official run. Must be above 0.
+        How long step 5 trains, in minutes. Must be above 0.
     sandbox : callable or None, default=None
-        For maintainers: a function ``sandbox(clone, online)`` that returns a
-        command prefix (a list of strings, for example a ``bwrap`` command).
-        The check puts it in front of every child that runs the entry's code.
+        A function ``sandbox(clone, online)`` that returns a command prefix (a
+        list of strings, for example a ``bwrap`` command). The check puts it
+        in front of every child that runs the entry's code.
         ``clone`` is the clone's folder, the only folder those children
         write. ``online`` is True for step 4's install and released-model
         downloads and False for every child in steps 5 to 7. The prefix must
@@ -1716,9 +1864,9 @@ def check_entry(
         and step 9 run in this Python's own children, behind no prefix. None
         runs every child unsealed.
     keep_folder : str or os.PathLike or None, default=None
-        For maintainers: a new folder to work in and keep, for our official
-        run. It holds the clone (``entry``, with its environment, the run's
-        output and the Hugging Face cache), ``train.log`` and the exported
+        A new folder to work in and keep. It holds the clone (``entry``, with
+        its environment, the run's output and the Hugging Face cache),
+        ``train.log`` and the exported
         ``model.zip``. Nothing in it is removed, even after an interrupt.
         None works in a temporary folder that is removed at the end.
 
@@ -1754,8 +1902,8 @@ def check_entry(
     ``.git/marl-bgs-entry-check/<commit>.json`` of the checked repository
     (never committed). With ``repository``, it goes to
     ``<path>/marl-bgs-entry-check/<commit>.json`` beside
-    ``<commit>.bundle``, a ``git bundle`` of the commit, kept so the code we
-    ran can be released. Nothing is saved when step 1 fails. Without
+    ``<commit>.bundle``, a ``git bundle`` of the commit, kept so the checked
+    code stays available. Nothing is saved when step 1 fails. Without
     ``keep_folder``, the clone, its environment (several GB with CUDA) and
     the run live in a temporary folder (set ``TMPDIR`` to choose where).
 
@@ -1841,17 +1989,12 @@ def check_entry(
         result = replace(result, record=str(target))
         text = json.dumps(result.to_dict(), indent=2) + "\n"
         target.write_text(text, encoding="utf-8")
-    verdict = (
-        "Passed: no must-pass step failed."
-        if result.passed
-        else "Failed: a must-pass step failed."
-    )
-    waiting = [step.number for step in result.must_pass if step.status == "skipped"]
-    if result.passed and waiting:
-        verdict += (
-            f" Steps {', '.join(map(str, waiting))} were not checked: nothing was "
-            "saved to enter yet (see step 8)."
-        )
+    if result.passed:
+        verdict = "Passed: every must-pass step passed."
+    elif any(step.status == "failed" for step in result.must_pass):
+        verdict = "Failed: a must-pass step failed."
+    else:
+        verdict = "Not passed yet: the run has not chosen a model (see step 8)."
     print(verdict + (f" Record: {result.record}" if result.record else ""))
     return result
 
@@ -1870,10 +2013,13 @@ def _remote_url(root: Path, commit: str) -> str:
     """Return the web address of the remote whose branch holds ``commit``.
 
     Raises ValueError when no remote branch holds the commit. An SSH address
-    such as ``git@github.com:you/entry.git`` becomes
-    ``https://github.com/you/entry``. A user name or token inside the
-    address (``https://user:TOKEN@github.com/...``) is removed, so it never
-    reaches the printed link or the public issue.
+    such as ``git@github.com:you/entry.git`` or
+    ``ssh://git@github.com:22/you/entry.git`` becomes
+    ``https://github.com/you/entry``: the port is dropped, and GitHub's
+    ``ssh.github.com`` becomes ``github.com``. An HTTPS port is kept. A user
+    name or token inside the address (``https://user:TOKEN@github.com/...``)
+    is removed, so it never reaches the printed link or the public issue. A
+    last ``/`` and ``.git`` are removed too.
     """
     branches = _git(root, "branch", "-r", "--contains", commit).splitlines()
     branches = [line.strip() for line in branches if "->" not in line]
@@ -1884,16 +2030,97 @@ def _remote_url(root: Path, commit: str) -> str:
             "<your GitHub repository URL>)."
         )
     url = _git(root, "remote", "get-url", branches[0].split("/", 1)[0])
-    ssh = re.fullmatch(r"(?:ssh://)?git@([^:/]+)[:/](.+)", url)
-    if ssh:
-        url = f"https://{ssh.group(1)}/{ssh.group(2)}"
+    short = re.fullmatch(r"git@([^:/]+)[:/](.+)", url)
+    if short:
+        url = f"ssh://{short.group(1)}/{short.group(2).lstrip('/')}"
+    if url.startswith("ssh://"):
+        ssh = urllib.parse.urlsplit(url)
+        host = "github.com" if ssh.hostname == "ssh.github.com" else ssh.hostname
+        url = f"https://{host}{ssh.path}"
     parts = urllib.parse.urlsplit(url)
     if parts.scheme in ("http", "https") and "@" in parts.netloc:
         host = parts.hostname or ""
         url = parts._replace(
             netloc=host + (f":{parts.port}" if parts.port else "")
         ).geturl()
-    return url.removesuffix(".git")
+    return url.rstrip("/").removesuffix(".git")
+
+
+class _Ready(NamedTuple):
+    """An entry whose last commit can be trained, packed and submitted.
+
+    ``root`` is the repository's top folder, ``commit`` its last commit and
+    ``code`` the web address of the remote that holds it.
+    """
+
+    root: Path
+    commit: str
+    entry: _Entry
+    code: str
+
+
+def _ready_entry(path: str | os.PathLike[str]) -> _Ready:
+    """Open an entry, refusing every fault whose repair needs a new commit.
+
+    ``entry train``, ``entry pack`` and ``entry submit`` all start here. An
+    entry's models belong to the commit that trained them, so a fault that
+    shows only after training costs all ten runs.
+
+    Raises
+    ------
+    ValueError
+        There is no commit yet; the tree has uncommitted changes;
+        ``entry.yaml`` is not valid; the train command is still the starter's
+        (it trains the Recurrent MAPPO baseline unchanged); Git does not ignore
+        the output folder; the commit is on no remote branch; or this commit
+        has no passing ``entry check`` record in this repository.
+    FileNotFoundError
+        There is no ``entry.yaml`` at the top of the repository.
+    RuntimeError
+        Git is not installed, or a Git command failed (for example, the
+        folder is not inside a Git repository).
+    """
+    if shutil.which("git") is None:
+        raise RuntimeError("This command needs Git. Install Git, then run it again.")
+    root = Path(
+        _git(Path(path).expanduser().absolute(), "rev-parse", "--show-toplevel")
+    )
+    try:
+        commit = _git(root, "rev-parse", "--verify", "HEAD")
+    except _StepFailedError:
+        raise ValueError("There is no commit yet. Commit your entry first.") from None
+    if _git(root, "status", "--porcelain"):
+        raise ValueError("Commit your changes first: the tree has uncommitted changes.")
+    entry = _read_entry(root)
+    if entry.trains and entry.train == _STARTER_TRAIN:
+        raise ValueError(
+            "This is the starter: it trains the Recurrent MAPPO baseline "
+            "unchanged. Put your own method into the train command in "
+            "entry.yaml, then commit, check and push it."
+        )
+    ignored = subprocess.run(
+        ["git", "check-ignore", f"{entry.output}/model.zip"],
+        cwd=root,
+        capture_output=True,
+        check=False,
+    )
+    # 1 means "not ignored"; Git gives 128 for a folder behind an ignored link.
+    if ignored.returncode == 1:
+        raise ValueError(
+            f"Git does not ignore {entry.output}. Add the line {entry.output}/ to "
+            ".gitignore, then commit, check and push it."
+        )
+    code = _remote_url(root, commit)
+    record = _record_folder(root) / f"{commit}.json"
+    passed = record.is_file() and json.loads(record.read_text(encoding="utf-8")).get(
+        "passed"
+    )
+    if passed is not True:
+        raise ValueError(
+            "This commit has no passing check. Run "
+            "`uv run python -m marl_battlegrounds entry check` first."
+        )
+    return _Ready(root, commit, entry, code)
 
 
 def _issue_link(values: Mapping[str, str]) -> str:
@@ -1904,8 +2131,130 @@ def _issue_link(values: Mapping[str, str]) -> str:
     return f"{FORM_URL}?{query}"
 
 
+def _first_lines(lines: Sequence[str]) -> str:
+    """Return up to ten indented lines and how many more there are."""
+    more = len(lines) - _MOST_LINES
+    shown = [*lines[:_MOST_LINES], *([f"and {more} more"] if more > 0 else [])]
+    return "".join(f"\n  {line}" for line in shown)
+
+
+def _models_link(models: str, commit: str, entry: _Entry) -> str:
+    """Check an entry's uploaded models; return their address at its exact version.
+
+    Reads the repository as anyone can, without a login token. It downloads only
+    ``config.json`` and ``saves.csv``, never a model: Hugging Face's own list
+    gives every file's size and SHA-256.
+
+    Parameters
+    ----------
+    models : str
+        The Hugging Face model repository, ``<your-name>/<repository>`` or its
+        ``https://huggingface.co/`` address.
+    commit : str
+        The code commit that must have trained the models (``commit`` in
+        ``config.json``).
+    entry : _Entry
+        The entry's settings. A scripted entry has one ``script.zip`` and no
+        ``saves.csv``; ``output`` holds the packed folder that the messages
+        name.
+
+    Returns
+    -------
+    str
+        ``https://huggingface.co/<name>/tree/<commit of that repository>``.
+
+    Raises
+    ------
+    ValueError
+        The name is no repository name; the repository is missing, private or
+        asks visitors for access; ``config.json`` or ``saves.csv`` is missing
+        or unreadable; another commit trained the models; ``saves.csv`` lacks
+        a model (``entry_runs.missing_models``); a listed model is missing or
+        differs in size or SHA-256; or a ``.zip`` file is not listed. The
+        message names up to ten models and what to do.
+    """
+    # entry_runs imports this module, so the import waits until it is needed.
+    from marl_battlegrounds.entry_runs import MODELS_FOLDER, missing_models
+
+    name = models.strip().removeprefix(_HF_SITE).strip("/")
+    packed = shlex.quote(f"{entry.output}/{MODELS_FOLDER}")
+    upload = f"uv run hf upload {name} {packed} ."
+    hub = _hub()
+    api = hub.HfApi(token=False)
+    try:
+        info = api.model_info(name, files_metadata=True)
+    except hub.errors.HFValidationError:
+        raise ValueError(
+            f"{models!r} is not a Hugging Face repository; write "
+            "<your-name>/<repository>, as in hf upload."
+        ) from None
+    except hub.errors.RepositoryNotFoundError:
+        info = None
+    if info is None or info.gated:
+        raise ValueError(
+            f"Hugging Face shows no open model repository {name}. Upload your "
+            f"models with `{upload}`, and keep the repository public, without "
+            "access requests."
+        )
+    files = {file.rfilename: file for file in info.siblings or ()}
+
+    def read(file: str) -> bytes:
+        if file not in files:
+            raise ValueError(f"{name} has no {file}. Run entry pack, then `{upload}`.")
+        return Path(api.hf_hub_download(name, file, revision=info.sha)).read_bytes()
+
+    config = read("config.json")
+    table = read("saves.csv") if entry.trains else b""
+    problems: list[str] = []
+    try:
+        trained = json.loads(config)["commit"]
+        rows = list(csv.DictReader(io.StringIO(table.decode())))
+        listed = {row["file"] for row in rows} if entry.trains else {_SCRIPT_FILE}
+        gaps = missing_models(rows) if entry.trains else []
+        if not entry.trains and _SCRIPT_FILE not in files:
+            problems.append(f"{_SCRIPT_FILE}: missing")
+        for row in rows:
+            file = files.get(row["file"])
+            if file is None:
+                problems.append(f"{row['file']}: missing")
+            elif file.lfs is None or (str(file.size), file.lfs.sha256) != (
+                row["bytes"],
+                row["sha256"],
+            ):
+                problems.append(f"{row['file']}: not the file in saves.csv")
+    except (KeyError, TypeError, ValueError, csv.Error) as error:
+        raise ValueError(
+            f"{name}: config.json or saves.csv is not as entry pack writes it "
+            f"({type(error).__name__}: {error}). Run entry pack and upload again."
+        ) from None
+    if trained != commit:
+        raise ValueError(
+            "The models belong to the commit that trained them. Commit "
+            f"{trained} trained the models in {name}, but this folder is at "
+            f"{commit}. Go back with `git checkout {trained}`, then submit again."
+        )
+    if gaps:
+        raise ValueError(
+            f"saves.csv in {name} is not complete:{_first_lines(gaps)}\n"
+            "Run entry pack; when it says nothing is missing, upload again."
+        )
+    problems += [
+        f"{file}: an old model that is not part of this upload"
+        for file in sorted(files.keys() - listed)
+        if file.endswith(".zip")
+    ]
+    if problems:
+        raise ValueError(
+            f"The files in {name} are not the ones entry pack made:"
+            f"{_first_lines(problems)}\n"
+            f'Run `{upload} --delete "*.zip"`, then submit again.'
+        )
+    print(f"\nModels uploaded to {name}: {len(listed)}.")
+    return f"{_HF_SITE}{info.id}/tree/{info.sha}"
+
+
 def submit_entry(
-    path: str | os.PathLike[str] = ".", *, open_browser: bool = True
+    path: str | os.PathLike[str] = ".", *, models: str, open_browser: bool = True
 ) -> str:
     """Open the leaderboard submission form with this entry's details filled in.
 
@@ -1914,6 +2263,10 @@ def submit_entry(
     path : str or os.PathLike, default="."
         A folder inside the entry's Git repository. Its last commit is
         submitted.
+    models : str
+        The public Hugging Face model repository that holds the folder
+        ``entry pack`` made, for example ``"your-name/my-method"``, as in
+        ``hf upload``. Its ``https://huggingface.co/`` address works too.
     open_browser : bool, default=True
         Open the link in the default web browser (from WSL2, the Windows
         default browser). The link is printed either way.
@@ -1927,10 +2280,12 @@ def submit_entry(
     ------
     ValueError
         There is no commit yet; the tree has uncommitted changes;
-        ``entry.yaml`` is not valid; the train command is still the starter's
-        (it trains Season 0's Recurrent MAPPO recipe unchanged); the commit is
-        on no remote branch (push it first); or this commit has no passing
-        ``entry check`` record.
+        ``entry.yaml`` is not valid; the train command is still the starter's;
+        Git does not ignore the output folder; the commit is on no remote
+        branch (push it first); this commit has no passing ``entry check``
+        record in this repository; or the uploaded models are not public, not
+        complete, not the files that ``saves.csv`` lists, or trained by another
+        commit.
     FileNotFoundError
         There is no ``entry.yaml`` at the top of the repository.
     RuntimeError
@@ -1939,50 +2294,34 @@ def submit_entry(
 
     Notes
     -----
-    Fills the title (the method name) and the form's two text fields,
-    ``repository`` and ``commit``; the maintainers read everything else from
-    ``entry.yaml`` at that commit. On the page you tick the license box,
+    Fills the title (the method name) and the form's three text fields,
+    ``repository``, ``commit`` and ``models``; the maintainers read everything
+    else from ``entry.yaml`` at that commit. ``models`` names the exact version
+    of the Hugging Face repository, so later changes to it do not count. On the
+    page you tick the license box,
     and "My repository is private" if it is. Nothing is sent until you press
     the button on GitHub; the issue's number and time are the public arrival
-    receipt. Reads only local Git data: it does not fetch from the remote.
+    receipt. Reads only local Git data: it does not fetch from the remote. From
+    Hugging Face it reads, without your token, the list of files and the small
+    ``config.json`` and ``saves.csv``, and downloads no model.
 
     Examples
     --------
     >>> from marl_battlegrounds import entry
-    >>> link = entry.submit_entry("my-entry")  # doctest: +SKIP
+    >>> link = entry.submit_entry(
+    ...     "my-entry", models="your-name/my-method"
+    ... )  # doctest: +SKIP
     """
-    if shutil.which("git") is None:
-        raise RuntimeError("entry submit needs Git. Install Git, then run it again.")
-    root = Path(
-        _git(Path(path).expanduser().absolute(), "rev-parse", "--show-toplevel")
-    )
-    try:
-        commit = _git(root, "rev-parse", "--verify", "HEAD")
-    except _StepFailedError:
-        raise ValueError("There is no commit yet. Commit your entry first.") from None
-    if _git(root, "status", "--porcelain"):
-        raise ValueError("Commit your changes first: the tree has uncommitted changes.")
-    entry = _read_entry(root)
-    if entry.train == _STARTER_TRAIN:
-        raise ValueError(
-            "This is the starter: it trains Season 0's Recurrent MAPPO recipe "
-            "unchanged. Put your own method into the train command in "
-            "entry.yaml, then commit, check and push it before you submit."
-        )
-    repository = _remote_url(root, commit)
-    record = _record_folder(root) / f"{commit}.json"
-    passed = record.is_file() and json.loads(record.read_text(encoding="utf-8")).get(
-        "passed"
-    )
-    if passed is not True:
-        raise ValueError(
-            "This commit has no passing check. Run "
-            "`uv run python -m marl_battlegrounds entry check` first."
-        )
+    ready = _ready_entry(path)
     link = _issue_link(
-        {"title": entry.name, "repository": repository, "commit": commit}
+        {
+            "title": ready.entry.name,
+            "repository": ready.code,
+            "commit": ready.commit,
+            "models": _models_link(models, ready.commit, ready.entry),
+        }
     )
-    print(f"\nSubmission form for {entry.name} at {commit}:\n{link}")
+    print(f"\nSubmission form for {ready.entry.name} at {ready.commit}:\n{link}")
     print(
         '\nOn the page, tick the license box, and "My repository is private" if '
         "it is. Then press Submit new issue."
@@ -2038,7 +2377,7 @@ def play_limits(reference: str, *, games: int = 512, batches: int = 4) -> PlayLi
     Examples
     --------
     >>> from marl_battlegrounds import entry
-    >>> entry.play_limits("tdm-alpha").game_steps_per_second  # doctest: +SKIP
+    >>> entry.play_limits("tdm-alpha-v2").game_steps_per_second  # doctest: +SKIP
     """
     import jax
 
@@ -2098,8 +2437,10 @@ __all__ = [
     "EntryCheck",
     "PlayLimits",
     "check_entry",
+    "chosen_model",
     "entry_environment",
     "new_entry",
     "play_limits",
+    "save_model",
     "submit_entry",
 ]

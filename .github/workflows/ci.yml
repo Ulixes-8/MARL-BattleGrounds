@@ -7,12 +7,13 @@
 # jobs report after a failure but not after a cancel (!cancelled()). Every test
 # step runs all its tests, even after a failure or a failed static check before
 # it, so one run shows every failure.
-# A manual start also runs the Python 3.12 and 3.13 suites and the wheel check
-# on Linux and macOS; the weekly run does the same once the repository is
-# public. The wheel check builds the package, installs it in a clean
-# environment and runs the quick start, one saved evaluation and the Replay
-# Viewer. On pushes to main it runs on Linux when packaging or source files
-# change. macOS jobs cost about ten times as much, so they run only by hand.
+# A manual start also runs the Python 3.12 and 3.13 suites, unless older_pythons
+# is switched off, and the wheel check on Linux and macOS; the weekly run does
+# the same once the repository is public. The wheel check builds the package,
+# installs it in a clean environment and runs the quick start, one saved
+# evaluation and the Replay Viewer. On pushes to main it runs on Linux when
+# packaging or source files change. macOS jobs cost about ten times as much, so
+# they run only by hand.
 name: CI
 
 on:
@@ -25,6 +26,10 @@ on:
         description: "Optional released model name to evaluate in the wheel check"
         required: false
         default: ""
+      older_pythons:
+        description: "Also run the whole test suite on Python 3.12 and 3.13"
+        type: boolean
+        default: true
   schedule:
     - cron: "17 4 * * 1"
 
@@ -51,7 +56,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
           enable-cache: true
@@ -101,7 +106,7 @@ jobs:
   older-python-suites:
     name: Python ${{ matrix.python }} tests (${{ matrix.shard }}/19)
     if: >-
-      github.event_name == 'workflow_dispatch'
+      (github.event_name == 'workflow_dispatch' && inputs.older_pythons)
       || (github.event_name == 'schedule' && !github.event.repository.private)
     runs-on: ubuntu-latest
     strategy:
@@ -115,7 +120,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
           enable-cache: true
@@ -180,7 +185,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
 
@@ -241,7 +246,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
           enable-cache: true
@@ -253,7 +258,7 @@ jobs:
         run: uv sync --locked --extra dev
 
       - name: Install Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm

@@ -389,7 +389,7 @@ def train(
     )
     parameters = initial
     method = actor(initial[0])
-    opponents = marl_bgs.pool({"random": 0.5, "tdm-alpha": 0.5})
+    opponents = marl_bgs.pool({"random": 0.5, "tdm-alpha-v2": 0.5})
     observations, state = env.reset(keys[2])
     memory = marl_bgs.init_systems(method, opponents, observations, state, keys[3])
     carry = Carry(keys[4], observations, state, memory, jnp.int32(0))
@@ -524,6 +524,9 @@ def validate_and_evaluate(
     snapshots: list[Path], output_dir: Path, *, num_envs: int = 32
 ) -> dict[str, Any]:
     """Select real own snapshots on map 42, then evaluate on separate map 47.
+
+    Map 47 is a test map. A leaderboard entry leaves that evaluation out, because
+    its runs never play a test map.
 
     Every candidate receives the same frozen Random panel and paired spawn ends.
     A shared declared confirmation seed panel uses the public mean-point-margin

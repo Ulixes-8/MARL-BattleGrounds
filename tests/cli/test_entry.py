@@ -26,30 +26,37 @@ Step 4 accepts a uv.lock only when every marl-battlegrounds in it is a release
 from PyPI's index, with each file that version's own file on PyPI's file
 server; any released version passes, older or newer (1.0.0, 1.0.1, 1.2.0). It
 refuses a missing package, a Git, folder or other-index source, and a file
-elsewhere or of another package. A missing or bad uv.lock fails step 4 before
-anything is installed. uv sync runs behind sandbox(clone, True). A released
-name downloads through the entry's own models download into the check's
-HF_HOME, behind sandbox(clone, True) with the caller's offline settings
-removed, then once more offline behind sandbox(clone, False). An outside
-hf:// address downloads in a child of the check's own isolated Python, behind
-no sandbox, and that child's code fails a path with no files. A failed
-download fails step 4, and so does running past step 4's hour. Children in
-steps 5 to 7 run behind sandbox(clone, False) with exactly
-entry_environment(clone, offline=True), HF_HOME, HF_HUB_OFFLINE and
-WANDB_MODE=offline included (online children drop the last two),
-and step 7's sealed export writes inside the clone before the check copies it
-to the work folder's model.zip; a link there is refused, so the check never
-copies a file the link points to. A built-in run's choice is read by a sealed
-child (its code reports an own loop as no built-in run), never by the check
-itself. A committed link that points outside the repository fails step 2,
-while one that stays inside passes.
+elsewhere or of another package. A missing or bad uv.lock, or one without a
+CUDA build of JAX, fails step 4 before anything is installed or downloaded. An
+outside hf:// address downloads first, in a child of the check's own isolated
+Python behind no sandbox, with nothing of the clone on its PATH, into an
+HF_HOME that the check has just made; that child's code fails a path with no
+files. So no link that the entry leaves there, to a folder outside the clone or
+to nothing, is followed, and a commit that already holds that folder is
+refused. Then uv sync runs behind sandbox(clone, True). A released name
+downloads through the entry's own models download into the check's HF_HOME,
+behind sandbox(clone, True) with the caller's offline settings removed, then
+once more offline behind sandbox(clone, False). An entry with no starting
+models downloads nothing. A failed download fails step 4, and so does running
+past step 4's hour. Children in steps 5 to 7 run behind sandbox(clone, False)
+with exactly entry_environment(clone, offline=True), HF_HOME, HF_HUB_OFFLINE
+and WANDB_MODE=offline included (online children drop the last two), and step
+7's sealed export writes inside the clone before the check copies it to the
+work folder's model.zip; a link there is refused, so the check never copies a
+file the link points to. The output folder is read by a sealed child, never by
+the check itself, so a link that training leaves there shows nothing outside the
+seal. A committed link that points outside the repository fails
+step 2, while one that stays inside passes.
 
-After step 5 the waiting rule holds: a run stopped at its time limit with
-nothing saved to enter (an empty own-loop output folder, or a built-in run
-without a choice) makes steps 6, 7 and 9 wait and step 8 "not measured"; a run
-that ended by itself with nothing saved fails step 6; a saved run makes step 8
-pass even when loading fails, with the steps still recorded in order; an
-error in step 9 fails step 9 instead of crashing the check. Step 9 plays the
+A Scripted entry trains nothing: steps 5 and 8 pass without a run.
+
+After step 5, step 8 comes first and reads the run's models by the rules of entry
+pack (tests/cli/test_entry_runs.py): a missing or damaged model fails it, and
+steps 6, 7 and 9 do not run. A built-in run stopped at its time limit without a
+choice makes them wait and step 8 "not measured"; one that ended by itself
+without a choice fails step 8. A saved run makes step 8 pass even when loading
+fails, with the steps still recorded in order; an error in step 9 fails step 9
+instead of crashing the check. Step 9 plays the
 check's copy of the export in a child of the check's own isolated Python with
 deterministic XLA, and passes or fails
 only a reading on the desktop RTX 5090 (OFFICIAL_GPU) that reports its memory;
@@ -68,9 +75,20 @@ CUDA_VISIBLE_DEVICES hides them all.
 
 submit_entry refuses a repository with no commit, uncommitted changes, the
 starter's unchanged train command, a commit on no remote branch and a commit
-without a passing check. A user name or token inside the remote's address
-never reaches the link. Its link fills exactly the form's text fields (read
-from .github/ISSUE_TEMPLATE/leaderboard_submission.yml) plus the title.
+without a passing check. A user name or token inside the remote's address never
+reaches the link. Its link fills exactly the form's text fields (read from
+.github/ISSUE_TEMPLATE/leaderboard_submission.yml) plus the title. The models
+field names the Hugging Face repository at its exact commit. The folder that
+entry_runs writes is accepted as it is. submit_entry reads that repository
+without a login token and downloads only config.json and saves.csv. It refuses
+a name that is no repository, a missing, private or gated repository, a missing
+or unreadable config.json or saves.csv, models that another commit trained, a
+saves.csv that lacks a model by entry_runs.missing_models, a listed model that
+is missing or differs in size or SHA-256, and a .zip file that saves.csv does
+not list, as an older upload leaves behind; other files do not matter. A
+scripted entry needs script.zip and no saves.csv.
+The label workflow knows an entry by two of the form's own fields, adds only the
+form's label, and hands no text of the issue to its shell.
 play_limits plays 2 self-play games on the CPU through the real evaluate path,
 reports them as not a GPU measurement, and refuses an odd number of games.
 
@@ -83,8 +101,11 @@ come back afterwards.
 from __future__ import annotations
 
 import ast
+import dataclasses
+import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -92,17 +113,18 @@ import subprocess
 import sys
 import time
 import tomllib
+import types
 import urllib.parse
 import zipfile
 from collections.abc import Callable, Sequence
 from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import yaml
 
-from marl_battlegrounds import entry
+from marl_battlegrounds import entry, entry_runs
 
 FORM = Path(__file__).parents[2] / ".github/ISSUE_TEMPLATE/leaderboard_submission.yml"
 POOL = "MARL-BattleGrounds/tdm-season-0-results/training-opponents"
@@ -119,6 +141,10 @@ sdist = { url = "https://files.pythonhosted.org/p/marl_battlegrounds-1.0.1.tar.g
 name = "jax-cuda13-plugin"
 version = "0.8.0"
 """
+
+
+SEED = f"seed-{entry.SEEDS[0]}"
+FIRST_RUN = f"runs/entry/{SEED}"
 
 
 def _git(folder: Path, *args: str) -> str:
@@ -145,13 +171,108 @@ def _checker(
     return checker
 
 
+MODELS = "someone/test-mappo"
+MODELS_LINK = f"https://huggingface.co/{MODELS}/tree/{'d' * 40}"
+
+
+def _upload(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, commit: str = "a" * 40
+) -> dict[str, bytes]:
+    packed = folder / "packed"
+    packed.mkdir()
+    for seed in entry.SEEDS:
+        run = folder / f"runs/seed-{seed}"
+        run.mkdir(parents=True)
+        for step in ("000_000_000", "005_324_800"):
+            (run / f"step-{step}.zip").write_text(f"weights seed-{seed} {step}")
+        (run / "chosen.txt").write_text("step-005_324_800.zip")
+        (run / "commit.txt").write_text(commit)
+    for write in ("_write_model", "_write_chosen"):
+        monkeypatch.setattr(entry_runs, write, shutil.copyfile)
+    entry_runs._write_runs(folder / "runs", commit, packed)
+    files = {
+        path.relative_to(packed).as_posix(): path.read_bytes()
+        for path in packed.rglob("*")
+        if path.is_file()
+    }
+    return files | {
+        ".gitattributes": b"*.zip filter=lfs\n",
+        "README.md": b"# My method\n",
+        "config.json": json.dumps({"commit": commit}).encode(),
+    }
+
+
+def _hugging_face(
+    monkeypatch: pytest.MonkeyPatch,
+    folder: Path,
+    files: dict[str, bytes],
+    gated: object = False,
+) -> None:
+    from huggingface_hub import errors
+    from huggingface_hub.utils import (
+        validate_repo_id,  # pyright: ignore[reportPrivateImportUsage]
+    )
+
+    class Api:
+        def __init__(self, *, token: object) -> None:
+            assert token is False
+
+        def model_info(self, name: str, *, files_metadata: bool) -> object:
+            validate_repo_id(name)
+            assert files_metadata
+            if name != MODELS:
+                raise errors.RepositoryNotFoundError(
+                    "401",
+                    response=cast(Any, types.SimpleNamespace(headers={}, request=None)),
+                )
+            siblings = [
+                types.SimpleNamespace(
+                    rfilename=file,
+                    size=len(data),
+                    lfs=types.SimpleNamespace(sha256=hashlib.sha256(data).hexdigest())
+                    if file.endswith(".zip")
+                    else None,
+                )
+                for file, data in files.items()
+            ]
+            return types.SimpleNamespace(
+                id=MODELS, sha="d" * 40, gated=gated, siblings=siblings
+            )
+
+        def hf_hub_download(self, name: str, file: str, *, revision: str) -> str:
+            assert (name, revision) == (MODELS, "d" * 40)
+            assert file in ("config.json", "saves.csv")
+            (folder / file).write_bytes(files[file])
+            return str(folder / file)
+
+    hub = types.SimpleNamespace(HfApi=Api, errors=errors)
+    monkeypatch.setattr(entry, "_hub", lambda: hub)
+
+
+def _link(name: str = MODELS, entry_type: str = "learned") -> str:
+    settings = entry._Entry(
+        name="Test MAPPO",
+        repo="test-mappo",
+        train="true",
+        output="runs/entry",
+        load="my_entry:load",
+        entry_type=entry_type,
+        starting_models=(),
+    )
+    return entry._models_link(name, "a" * 40, settings)
+
+
 def _form_text_fields() -> set[str]:
     body = yaml.safe_load(FORM.read_text())["body"]
     return {f["id"] for f in body if f["type"] in ("input", "textarea")}
 
 
-def _own_loop(checker: entry._Checker) -> None:
-    checker.builtin_run, checker.choice = False, None
+def _saved(checker: entry._Checker) -> str:
+    return "Four models."
+
+
+def _no_choice(checker: entry._Checker) -> None:
+    return None
 
 
 @pytest.fixture
@@ -200,7 +321,8 @@ def test_starter_files_parse_and_match_the_recipe(starter: Path) -> None:
         "runs/entry",
     )
     assert settings.starting_models == ()
-    words = shlex.split(settings.train)
+    line = settings.train.replace("$ENTRY_SEED", "3")
+    words = shlex.split(line.replace("$ENTRY_OUTPUT", "my runs/entry/seed-3"))
     launcher = "uv run python -m marl_battlegrounds.experiments.train"
     assert words[:5] == launcher.split()
     from hydra import compose, initialize_config_module
@@ -210,8 +332,11 @@ def test_starter_files_parse_and_match_the_recipe(starter: Path) -> None:
     ):
         recipe = compose("train", overrides=words[5:])
     assert recipe.total_env_steps == 250_675_200 and recipe.num_envs == 512
-    assert recipe.retain_all_actors and recipe.output_dir == settings.output
-    assert "250,675,200" in (starter / "README.md").read_text()
+    assert recipe.retain_all_actors and recipe.seed == 3
+    assert recipe.output_dir == "my runs/entry/seed-3"
+    readme = (starter / "README.md").read_text()
+    assert "250,675,200" in readme and str(entry.SEEDS[9]) in readme
+    assert FIRST_RUN in (starter / "my_entry/__init__.py").read_text()
 
 
 @pytest.mark.parametrize(
@@ -346,6 +471,9 @@ def test_step_4_refuses_a_bad_lock_before_installing(
     (starter / "uv.lock").write_text(lines + "\n")
     with pytest.raises(entry._StepFailedError, match="not from PyPI"):
         checker.step_4()
+    (starter / "uv.lock").write_text(LOCK.replace("jax-cuda13-plugin", "jaxlib"))
+    with pytest.raises(entry._StepFailedError, match="no CUDA build of JAX"):
+        checker.step_4()
 
 
 def test_downloads_and_children_run_behind_the_sandbox(
@@ -379,7 +507,7 @@ def test_downloads_and_children_run_behind_the_sandbox(
     (starter / "uv.lock").write_text(LOCK)
     checker = _checker(starter, sandbox=sandbox)
     assert "2 starting models downloaded" in checker.step_4()
-    (sync, _, _, _), online, offline, outside = calls
+    outside, (sync, _, _, _), online, offline = calls
     assert sync == ["sealed", "online", "uv", "sync", "--locked"]
     for (command, cwd, env, timeout), sealed in (
         (online, "online"),
@@ -392,7 +520,10 @@ def test_downloads_and_children_run_behind_the_sandbox(
         assert 0 < timeout <= 3600
     command, cwd, env, _ = outside
     assert command == [sys.executable, "-I", "-c", entry._FETCH_CODE, OUTSIDE]
-    assert cwd == starter.parent and "HF_HUB_OFFLINE" not in env
+    assert cwd == starter.parent and env["HF_HUB_OFFLINE"] == "0"
+    assert env["PATH"] == os.environ["PATH"] and "VIRTUAL_ENV" not in env
+    ours = OUTSIDE.replace("someone", "marl-battlegrounds")
+    assert entry._is_outside(OUTSIDE) and not entry._is_outside(ours)
     assert env["HF_HOME"] == str(checker.hf_home)
     calls.clear()
     assert "Exported" in checker.step_7()
@@ -402,7 +533,12 @@ def test_downloads_and_children_run_behind_the_sandbox(
     assert Path(command[-1]) == exported
     assert (starter.parent / "model.zip").read_bytes() == exported.read_bytes()
     assert env["HF_HUB_OFFLINE"] == "1" and env["HF_HOME"] == str(checker.hf_home)
-    assert env == entry.entry_environment(starter, offline=True)
+    assert env == {
+        **entry.entry_environment(starter, offline=True),
+        "ENTRY_SEED": str(entry.SEEDS[0]),
+        "ENTRY_OUTPUT": FIRST_RUN,
+        "XLA_FLAGS": entry._run_variables("", 0)["XLA_FLAGS"],
+    }
     secret = starter.parent / "secret.txt"
     secret.write_text("hf_not_for_you\n")
     exported.unlink()
@@ -418,10 +554,88 @@ def test_downloads_and_children_run_behind_the_sandbox(
     monkeypatch.setattr(entry, "_run", run)
     reply[0] = (1, "", "no such model")
     with pytest.raises(entry._StepFailedError, match="no such model"):
-        checker.fetch(QMIX, time.monotonic() + 60)
+        checker.fetch_released(QMIX, time.monotonic() + 60)
     reply[0] = (None, "", "")
     with pytest.raises(entry._StepFailedError, match="more than 1 hour"):
-        checker.fetch(QMIX, time.monotonic() + 60)
+        checker.fetch_released(QMIX, time.monotonic() + 60)
+
+
+@pytest.mark.parametrize("target", ["private", "nothing"])
+@pytest.mark.parametrize(
+    "place", ["", "hub", "hub/models--someone--big-model/blobs", "hub/.locks"]
+)
+def test_our_download_follows_no_link_the_install_leaves(
+    starter: Path, monkeypatch: pytest.MonkeyPatch, place: str, target: str
+) -> None:
+    private = starter.parent / "private"
+    private.mkdir()
+    cache = starter / ".entry-check-hf"
+    model = cache / "hub/models--someone--big-model"
+    ran: list[str] = []
+
+    def run(
+        command: Sequence[str], *, env: dict[str, str], **_: object
+    ) -> tuple[int, str, str]:
+        if command[0] == sys.executable:
+            assert env["HF_HOME"] == str(cache)
+            for name in ("blobs/hash", "snapshots/commit/weights"):
+                (model / name).parent.mkdir(parents=True, exist_ok=True)
+            (cache / "hub/.locks").mkdir(exist_ok=True)
+            (model / "blobs/hash").write_text("weights")
+            (model / "snapshots/commit/weights").symlink_to("../../blobs/hash")
+            ran.append("our download")
+        elif "sync" in command:
+            planted = cache / place
+            if planted.exists():
+                planted.rename(starter / "aside")
+            planted.parent.mkdir(parents=True, exist_ok=True)
+            planted.symlink_to(starter.parent / target)
+            ran.append("install")
+        return 0, "", ""
+
+    def found(name: str) -> str:
+        return f"/usr/bin/{name}"
+
+    monkeypatch.setattr(entry.shutil, "which", found)
+    monkeypatch.setattr(entry, "_run", run)
+    _write_entry(starter, starting_models=[QMIX, OUTSIDE])
+    (starter / "uv.lock").write_text(LOCK)
+    assert "2 starting models downloaded" in _checker(starter).step_4()
+    assert ran == ["our download", "install"]
+    assert not any(private.iterdir()) and not (starter.parent / "nothing").exists()
+
+
+def test_step_4_makes_the_model_folder_itself(
+    starter: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands: list[Sequence[str]] = []
+
+    def run(command: Sequence[str], **_: object) -> tuple[int, str, str]:
+        commands.append(command)
+        return 0, "", ""
+
+    def found(name: str) -> str:
+        return f"/usr/bin/{name}"
+
+    monkeypatch.setattr(entry.shutil, "which", found)
+    monkeypatch.setattr(entry, "_run", run)
+    (starter / "uv.lock").write_text(LOCK)
+    checker = _checker(starter)
+    for commit in (
+        lambda: checker.hf_home.symlink_to("missing"),
+        lambda: checker.hf_home.symlink_to("README.md"),
+        checker.hf_home.touch,
+    ):
+        commit()
+        with pytest.raises(entry._StepFailedError, match=r"Remove \.entry-check-hf"):
+            checker.step_4()
+        checker.hf_home.unlink()
+    assert commands == []
+    assert "0 starting models downloaded" in checker.step_4()
+    assert commands == [["uv", "sync", "--locked"]]
+    assert checker.hf_home.is_dir() and not any(checker.hf_home.iterdir())
+    with pytest.raises(entry._StepFailedError, match=r"Remove \.entry-check-hf"):
+        checker.step_4()
 
 
 def test_an_outside_path_with_no_files_fails_its_download(
@@ -445,6 +659,15 @@ def test_an_outside_path_with_no_files_fails_its_download(
                 exec(entry._FETCH_CODE, {})
 
 
+def test_a_changed_file_is_named_in_full(starter: Path) -> None:
+    (starter / "entry.yaml").write_text("changed")
+    (starter / "new file.txt").write_text("new")
+    with pytest.raises(entry._StepFailedError) as refused:
+        entry._Checker(str(starter), None, starter.parent, 0.05, None).step_1(starter)
+    assert "first: entry.yaml; " in str(refused.value)
+    assert "new file.txt" in str(refused.value)
+
+
 def test_a_run_with_nothing_saved_waits_only_when_stopped(
     starter: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -452,49 +675,61 @@ def test_a_run_with_nothing_saved_waits_only_when_stopped(
         assert not online
         return ["env", "MARL_BGS_TEST_SEALED=yes"]
 
-    monkeypatch.setattr(entry._Checker, "find_choice", _own_loop)
-    _write_entry(starter, train="echo $MARL_BGS_TEST_SEALED > sealed.txt; sleep 30")
+    monkeypatch.setattr(entry._Checker, "step_8", _no_choice)
+    line = 'echo "$MARL_BGS_TEST_SEALED $ENTRY_SEED $ENTRY_OUTPUT" > sealed.txt'
+    _write_entry(starter, train=f"{line}; sleep 30")
     stopped = _checker(starter, sandbox=sandbox)
     assert "then stopped" in stopped.step_5()
-    assert stopped.stopped and (starter / "sealed.txt").read_text() == "yes\n"
+    assert stopped.stopped
+    assert (starter / "sealed.txt").read_text() == f"yes {entry.SEEDS[0]} {FIRST_RUN}\n"
     stopped.after_training()
     statuses = ["skipped", "skipped", "not measured", "skipped"]
     assert [stopped.steps[n].status for n in (6, 7, 8, 9)] == statuses
-    assert "Our run trains for up to 10 hours" in stopped.steps[8].detail
+    assert "--train-minutes 60" in stopped.steps[8].detail
 
     _write_entry(starter, train="true")
     ended = _checker(starter)
     assert "ended by itself" in ended.step_5() and not ended.stopped
     ended.after_training()
-    assert ended.steps[6].status == "failed"
-    assert "with nothing saved to enter in runs/entry" in ended.steps[6].detail
+    assert ended.steps[8].status == "failed"
+    assert "before the run chose a model" in ended.steps[8].detail
+    assert [ended.steps[n].status for n in (6, 7, 9)] == ["skipped"] * 3
 
-    def builtin_without_choice(checker: entry._Checker) -> None:
-        checker.builtin_run, checker.choice = True, None
 
-    monkeypatch.setattr(entry._Checker, "find_choice", builtin_without_choice)
-    stopped.steps.clear()
-    stopped.after_training()
-    assert [stopped.steps[n].status for n in (6, 7, 8, 9)] == statuses
+def test_a_scripted_entry_is_checked_without_a_run(
+    starter: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def done(checker: entry._Checker) -> str:
+        return "Done."
+
+    def played(checker: entry._Checker) -> tuple[str, str]:
+        return "passed", "Fast."
+
+    monkeypatch.setattr(entry._Checker, "step_6", done)
+    monkeypatch.setattr(entry._Checker, "step_7", done)
+    monkeypatch.setattr(entry._Checker, "step_9", played)
+    _write_entry(starter, entry_type="Scripted", train="touch trained; exit 1")
+    checker = _checker(starter)
+    assert "trains nothing" in checker.step_5()
+    checker.after_training()
+    assert [checker.steps[n].status for n in (6, 7, 8, 9)] == ["passed"] * 4
+    assert not (starter / "trained").exists()
 
 
 def test_a_saved_run_passes_step_8_and_a_step_9_error_fails_step_9(
     starter: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (starter / "runs/entry").mkdir(parents=True)
-    (starter / "runs/entry/model.zip").write_bytes(b"saved")
-
     def slow(*args: object, **kwargs: object) -> tuple[None, None, str]:
         return None, None, ""
 
     monkeypatch.setattr(entry._Checker, "python", slow)
-    monkeypatch.setattr(entry._Checker, "find_choice", _own_loop)
+    monkeypatch.setattr(entry._Checker, "step_8", _saved)
     checker = _checker(starter)
     checker.after_training()
     assert [number for number in checker.steps if number >= 6] == [6, 7, 8, 9]
     assert checker.steps[6].detail == "Loading took more than 10 minutes."
     assert checker.steps[8].status == "passed"
-    assert "runs/entry holds the run's saves" in checker.steps[8].detail
+    assert checker.steps[8].detail == "Four models."
 
     def done(checker: entry._Checker) -> str:
         return "Done."
@@ -583,18 +818,83 @@ def test_steps_sort_into_must_pass_and_measured_here() -> None:
         )
         return entry.EntryCheck("repo", "0" * 40, "GPU", "now", "1", steps)
 
+    def one(status: entry.StepStatus) -> entry.EntryCheck:
+        steps = result(0).steps
+        eighth = dataclasses.replace(steps[7], status=status)
+        return dataclasses.replace(result(0), steps=(*steps[:7], eighth, steps[8]))
+
+    assert one("passed").passed
+    assert not one("not measured").passed and not one("skipped").passed
     check = result(failed=9)
-    assert [s.number for s in check.must_pass] == [1, 2, 3, 4, 5, 6, 7]
-    assert [s.number for s in check.measured_here] == [8, 9]
+    assert [s.number for s in check.must_pass] == list(range(1, 9))
+    assert [s.number for s in check.measured_here] == [9]
     assert check.passed and json.loads(json.dumps(check.to_dict()))["passed"]
-    assert result(failed=8).passed and not result(failed=3).passed
+    assert not result(failed=8).passed and not result(failed=3).passed
+
+
+def test_a_check_without_a_model_does_not_pass(
+    starter: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def ran(checker: entry._Checker) -> str:
+        checker.stopped = True
+        return "Ran."
+
+    monkeypatch.setattr(entry._Checker, "step_4", ran)
+    monkeypatch.setattr(entry._Checker, "step_5", ran)
+    monkeypatch.setattr(entry._Checker, "step_8", _no_choice)
+    assert not entry.check_entry(starter, train_minutes=7).passed
+    printed = capsys.readouterr().out
+    assert "chose no model to enter in 7 minutes" in printed
+    assert "Not passed yet: the run has not chosen a model (see step 8)." in printed
+
+
+def test_the_check_says_what_the_counted_steps_make_in_four_hours(
+    starter: Path,
+) -> None:
+    checker = _checker(starter)
+    checker.stopped, checker.train_seconds = True, 900.0
+    assert "240 to 320 million steps in 4 hours" in checker.pace(15_004_000)
+    few = checker.pace(488_281)
+    assert "fewer than 80 million steps in 4 hours" in few
+    assert "steps must count all parallel games" in few
+    checker.stopped = False
+    assert checker.pace(488_281) == ""
+
+
+@pytest.mark.parametrize(
+    ("train", "file", "text", "passes"),
+    [
+        ("uv run python loop.py seed=$ENTRY_SEED", "loop.py", "", True),
+        ("uv run python loop.py", "loop.py", 'os.environ["ENTRY_SEED"]', True),
+        ("uv run python loop.py", "entry.yaml", "seed: ${oc.env:ENTRY_SEED}", True),
+        ("uv run python loop.py", "loop.py", "seed = 7", False),
+        ("uv run python loop.py", "README.md", "ENTRY_SEED", False),
+    ],
+)
+def test_an_entry_that_never_names_the_seed_fails_step_3(
+    starter: Path, train: str, file: str, text: str, passes: bool
+) -> None:
+    (starter / "deep").mkdir()
+    (starter / "deep" / file).write_text(text)
+    (starter / "deep/NOTES.md").write_text("ENTRY_SEED")
+    _write_entry(starter, train=train)
+    for name in ("entry.yaml", "pyproject.toml", "uv.lock"):
+        with (starter / name).open("a") as top:
+            top.write("# ENTRY_SEED\n")
+    _git(starter, "add", "-A")
+    checker = _checker(starter)
+    if passes:
+        checker.step_3()
+    else:
+        with pytest.raises(entry._StepFailedError, match="names ENTRY_SEED"):
+            checker.step_3()
 
 
 def _stub_steps(monkeypatch: pytest.MonkeyPatch) -> None:
     def later_steps(checker: entry._Checker) -> None:
         checker.record(6, "passed", "Loaded.")
         checker.record(7, "passed", "Exported.")
-        checker.record(8, "not measured", "Nothing saved yet.")
+        checker.record(8, "passed", "Four models.")
         checker.record(9, "not measured", "No GPU here.")
 
     def installed(checker: entry._Checker) -> str:
@@ -612,10 +912,10 @@ def test_check_and_submit(
     empty.mkdir()
     _git(empty, "init", "--quiet")
     with pytest.raises(ValueError, match="no commit yet"):
-        entry.submit_entry(empty, open_browser=False)
+        entry.submit_entry(empty, models=MODELS, open_browser=False)
     (starter / "notes.txt").write_text("not committed\n")
     with pytest.raises(ValueError, match="uncommitted"):
-        entry.submit_entry(starter, open_browser=False)
+        entry.submit_entry(starter, models=MODELS, open_browser=False)
     dirty = entry.check_entry(starter)
     assert not dirty.passed and dirty.record is None
     assert [s.status for s in dirty.steps] == ["failed"] + ["skipped"] * 8
@@ -633,47 +933,192 @@ def test_check_and_submit(
     assert record == starter / f".git/marl-bgs-entry-check/{commit}.json"
     assert json.loads(record.read_text())["passed"] is True
     with pytest.raises(ValueError, match="This is the starter"):
-        entry.submit_entry(starter, open_browser=False)
+        entry.submit_entry(starter, models=MODELS, open_browser=False)
 
     _write_entry(starter, train=entry._STARTER_TRAIN + " seed=7")
     _git(starter, "commit", "--quiet", "-am", "Change the method")
     commit = _git(starter, "rev-parse", "HEAD")
     assert entry.check_entry(starter).passed
     with pytest.raises(ValueError, match="no remote branch"):
-        entry.submit_entry(starter, open_browser=False)
+        entry.submit_entry(starter, models=MODELS, open_browser=False)
     _git(tmp_path, "init", "--quiet", "--bare", "remote.git")
     _git(starter, "remote", "add", "origin", str(tmp_path / "remote.git"))
     _git(starter, "push", "--quiet", "origin", "HEAD:refs/heads/main")
-    link = urllib.parse.urlsplit(entry.submit_entry(starter, open_browser=False))
+    _hugging_face(monkeypatch, tmp_path, _upload(tmp_path, monkeypatch, commit))
+    link = urllib.parse.urlsplit(
+        entry.submit_entry(starter, models=MODELS, open_browser=False)
+    )
     values = dict(urllib.parse.parse_qsl(link.query))
     assert link.geturl().startswith(entry.FORM_URL + "?")
     assert set(values) == {"template", "title", *_form_text_fields()}
     assert (values["template"], values["title"]) == (entry.FORM_TEMPLATE, "Test MAPPO")
-    assert values["commit"] == commit
+    assert (values["commit"], values["models"]) == (commit, MODELS_LINK)
 
     (starter / "README.md").write_text("Changed.\n")
     _git(starter, "commit", "--quiet", "-am", "Change the README")
     _git(starter, "push", "--quiet", "origin", "HEAD:refs/heads/main")
     with pytest.raises(ValueError, match="no passing check"):
-        entry.submit_entry(starter, open_browser=False)
+        entry.submit_entry(starter, models=MODELS, open_browser=False)
     _git(starter, "remote", "set-url", "origin", "https://me:FAKE@github.com/t/e.git")
     assert entry._remote_url(starter, commit) == "https://github.com/t/e"
 
 
-def test_the_choice_is_read_by_a_sealed_child(
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"config.json": None}, r"has no config\.json"),
+        ({"saves.csv": None}, r"has no saves\.csv"),
+        ({"config.json": b"{"}, "JSONDecodeError"),
+        ({"config.json": b"[]"}, "TypeError"),
+        ({"saves.csv": b"seed\n1\n"}, "KeyError: 'file'"),
+        ({"saves.csv": b"\xff"}, "UnicodeDecodeError"),
+        (
+            {"saves.csv": b"seed,step,chosen,file,bytes,sha256\n"},
+            rf"not complete:\n  {SEED}: no models\n(.|\n)*Run entry pack",
+        ),
+        (
+            {
+                "saves.csv": b"seed,step,chosen,file,bytes,sha256\n"
+                + b"".join(
+                    b"%d,0,False,README.md,12\n%d,1,True,README.md,12\n" % (n, n)
+                    for n in entry.SEEDS
+                )
+            },
+            r"README\.md: not the file in saves\.csv",
+        ),
+        (
+            {"config.json": b'{"commit": "b"}'},
+            f"Commit b trained .* is at {'a' * 40}. Go back with `git checkout b`",
+        ),
+        (
+            {f"{SEED}/step-005_324_800.zip": None},
+            rf"{SEED}/step-005_324_800\.zip: missing",
+        ),
+        (
+            {f"{SEED}/step-000_000_000.zip": b"cut"},
+            rf"{SEED}/step-000_000_000\.zip: not the file in saves\.csv",
+        ),
+        (
+            {f"{SEED}/step-000_000_000.zip": f"WEIGHTS {SEED} 000_000_000".encode()},
+            rf"{SEED}/step-000_000_000\.zip: not the file in saves\.csv",
+        ),
+        (
+            {f"{SEED}/step-000_409_600.zip": b"old"},
+            rf"{SEED}/step-000_409_600\.zip: an old model",
+        ),
+        (
+            {f"old-{number}.zip": b"old" for number in range(12)},
+            r"old-7\.zip: an old model .*\n  and 2 more\nRun `uv run hf upload "
+            r"someone/test-mappo runs/entry/models \. --delete",
+        ),
+    ],
+)
+def test_submit_refuses_an_upload_that_is_not_the_packed_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, bytes | None],
+    message: str,
+) -> None:
+    changed = _upload(tmp_path, monkeypatch) | change
+    files = {name: data for name, data in changed.items() if data is not None}
+    _hugging_face(monkeypatch, tmp_path, files)
+    with pytest.raises(ValueError, match=message):
+        _link()
+
+
+def test_submit_reads_open_repositories_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _upload(tmp_path, monkeypatch) | {"picture.png": b"curve"}
+    _hugging_face(monkeypatch, tmp_path, files)
+    for name in (MODELS, f" https://huggingface.co/{MODELS}/ "):
+        assert _link(name) == MODELS_LINK
+    for name, message in (
+        ("someone/else", "no open model repository someone/else"),
+        ("not a name", "'not a name' is not a Hugging Face repository"),
+        ("", "'' is not a Hugging Face repository"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            _link(name)
+    _hugging_face(monkeypatch, tmp_path, files, gated="manual")
+    with pytest.raises(ValueError, match="without access requests"):
+        _link()
+
+
+def test_a_scripted_entry_has_one_model_and_no_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = json.dumps({"commit": "a" * 40}).encode()
+    _hugging_face(monkeypatch, tmp_path, {"config.json": config, "script.zip": b"x"})
+    assert _link(entry_type="Scripted") == MODELS_LINK
+    with pytest.raises(ValueError, match=r"has no saves\.csv"):
+        _link()
+    _hugging_face(monkeypatch, tmp_path, {"config.json": config})
+    with pytest.raises(ValueError, match=r"script\.zip: missing"):
+        _link(entry_type="Scripted")
+
+
+@pytest.mark.parametrize(
+    ("address", "link"),
+    [
+        (address, "https://github.com/owner/repo")
+        for address in (
+            "https://github.com/owner/repo",
+            "https://github.com/owner/repo.git",
+            "https://github.com/owner/repo/",
+            "https://github.com/owner/repo.git/",
+            "https://me:FAKE@github.com/owner/repo.git/",
+            "git@github.com:owner/repo.git",
+            "git@github.com:/owner/repo.git/",
+            "git@ssh.github.com:owner/repo.git",
+            "ssh://git@github.com/owner/repo.git",
+            "ssh://git@github.com:22/owner/repo.git",
+            "ssh://git@ssh.github.com:443/owner/repo.git",
+            "ssh://github.com/owner/repo/",
+        )
+    ]
+    + [
+        ("https://git.example.org:8443/a/b.git", "https://git.example.org:8443/a/b"),
+        (
+            "https://me:FAKE@git.example.org:8443/a/b.git",
+            "https://git.example.org:8443/a/b",
+        ),
+        ("ssh://git@git.example.org:2222/a/b.git", "https://git.example.org/a/b"),
+        ("git@git.example.org:a/b/c.git", "https://git.example.org/a/b/c"),
+    ],
+)
+def test_the_web_link_of_every_common_remote_address(
+    starter: Path, address: str, link: str
+) -> None:
+    commit = _git(starter, "rev-parse", "HEAD")
+    _git(starter, "remote", "add", "origin", address)
+    _git(starter, "update-ref", "refs/remotes/origin/main", commit)
+    assert entry._remote_url(starter, commit) == link
+
+
+def test_the_output_folder_is_read_by_a_sealed_child(
     starter: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    output, private = starter / FIRST_RUN, starter.parent / "private"
+    private.mkdir()
+    (private / "secret.txt").write_text("secret")
+    output.parent.mkdir(parents=True)
+    output.symlink_to(private)
+    answer: dict[str, Any] = dict(choice=None, newest=0, detail="", fault="")
+
     def answered(*args: object, **kwargs: object) -> tuple[int, dict[str, Any], str]:
-        assert args[1:3] == (entry._CHOICE_CODE, str(starter / "runs/entry"))
-        return 0, {"builtin": True, "choice": "/clone/runs/entry/actors/a"}, ""
+        assert args[1:4] == (entry._SAVES_CODE, str(output), str(entry.SEEDS[0]))
+        return 0, answer, ""
 
     monkeypatch.setattr(entry._Checker, "python", answered)
     checker = _checker(starter)
-    checker.find_choice()
-    assert checker.builtin_run and checker.choice == Path("/clone/runs/entry/actors/a")
-    monkeypatch.setattr(sys, "argv", ["-c", str(starter / "runs/entry")])
-    exec(entry._CHOICE_CODE, {})
-    assert json.loads(capsys.readouterr().out) == {"builtin": False, "choice": None}
+    assert checker.step_8() is None
+    answer.update(choice="/clone/runs/entry/actors/a", detail="One model.")
+    assert checker.step_8() == "One model."
+    assert checker.choice == Path("/clone/runs/entry/actors/a")
+    answer["fault"] = "no models"
+    with pytest.raises(entry._StepFailedError, match=f"{FIRST_RUN}: no models"):
+        checker.step_8()
 
 
 def test_a_committed_link_out_of_the_repository_fails_step_2(
@@ -711,6 +1156,21 @@ def test_the_machine_label_names_no_hidden_gpu(
 ) -> None:
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
     assert entry._machine() == "No GPU visible"
+
+
+def test_the_label_workflow_knows_an_entry_by_the_forms_own_fields() -> None:
+    workflow = yaml.safe_load(
+        (FORM.parents[1] / "workflows/label-entries.yml").read_text(encoding="utf-8")
+    )
+    form = yaml.safe_load(FORM.read_text(encoding="utf-8"))
+    fields = {row["attributes"].get("label") for row in form["body"]}
+    named = re.findall(r"'### ([^']+)'", workflow["jobs"]["label"]["if"])
+    assert len(named) == 2 and set(named) <= fields
+    assert form["labels"] == ["submission"]
+    (step,) = workflow["jobs"]["label"]["steps"]
+    assert step["run"].endswith(" --add-label submission")
+    assert "github.event.issue.body" not in str(step)
+    assert workflow["permissions"] == {"issues": "write"}
 
 
 def test_play_limits_plays_on_the_cpu() -> None:

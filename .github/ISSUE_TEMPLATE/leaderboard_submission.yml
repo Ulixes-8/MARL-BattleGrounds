@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Read the [rules](https://github.com/arm-2-lab/MARL-BattleGrounds/blob/main/docs/tournament_rules.md) first.
-        In your entry's folder, `uv run python -m marl_battlegrounds entry submit` opens this form filled in, once `entry check` passes on your commit.
+        Read the [rules](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournament_rules.md) first.
+        In your entry's folder, `uv run python -m marl_battlegrounds entry submit --models <your-name>/my-method` opens this form filled in, once `entry check` passes on your commit and your models are uploaded.
         The issue title is your method's name, the `name` in `entry.yaml`. We read everything else from `entry.yaml` at your commit.
 
   - type: input
@@ -26,11 +26,20 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: models
+    attributes:
+      label: Models
+      description: The public Hugging Face repository with your models, at one exact version. `entry submit` fills this in.
+      placeholder: https://huggingface.co/you/your-method/tree/<40-character commit>
+    validations:
+      required: true
+
   - type: checkboxes
     id: private-repository
     attributes:
       label: Private Repository
-      description: Tick this only if we need a key to clone your repository. We reply with a read-only key for this one entry. Add it under Settings > Deploy keys, with write access off. If you add it within 7 days of our reply, your place in the queue is this issue's time; after that, it is the time you add the key.
+      description: Tick this only if we need a key to clone your repository. We reply with a read-only key for this one entry. Add it under Settings > Deploy keys, with write access off. If you add it within 7 days of our reply, your entry counts from this issue's time; after that, from the time you add the key.
       options:
         - label: My repository is private
           required: false

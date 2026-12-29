@@ -26,6 +26,7 @@ JAX_PLATFORMS=cpu python examples/environment.py
 | `your_method/systems.py` | Run JAX, per-agent and host methods through the System interface | [Your Method](../docs/your_method.md) |
 | `your_method/research_methods.py` | Editable fixed methods you can load by `module:function` | [Your Method](../docs/your_method.md) |
 | `your_method/own_learner.py` | Train your own centralized-critic learner, then validate and evaluate it | [Your Method](../docs/your_method.md) |
+| `your_method/entry_loop.py` | Train a leaderboard entry with your own loop and save its models in the right form | [Tournaments](../docs/tournaments.md#enter-the-leaderboard) |
 | `your_method/training_collection.py` | Collect learner-ready rows with curriculum and shaping settings | [Your Method](../docs/your_method.md) |
 | `your_method/recorded_rollout.py` | Record training games and restore them with a checkpoint | [Your Method](../docs/your_method.md) |
 

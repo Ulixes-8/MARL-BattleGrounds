@@ -88,11 +88,22 @@ def _capture_ids(text: str) -> tuple[int, ...]:
     return tuple(_integer(value) for value in _tokens(text, empty=True))
 
 
+def _worker_option(parser: argparse.ArgumentParser) -> None:
+    """Add the number of matchups a tournament plays at once."""
+    parser.add_argument(
+        "--max-workers",
+        type=_integer,
+        default=argparse.SUPPRESS,
+        help="Matchups to play at once, each in its own process, on one GPU "
+        "(default: 1); above 1 needs --output-dir or --resume-from",
+    )
+
+
 def _execution_options(parser: argparse.ArgumentParser) -> None:
     """Add recording and execution flags without asserting absent science.
 
     Evaluation and tournaments use at most 128 parallel games by default, with
-    16 ticks per compiled chunk. Tournaments run one matchup at a time. Omitted
+    16 ticks per compiled chunk. Omitted
     scientific settings inherit saved run settings.
     """
     for flag, choices, kind, meaning in (
@@ -140,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     training = commands.add_parser(
         "train",
         allow_abbrev=False,
-        help="Run or resume a declared PPO, QMIX or PQN-VDN experiment",
+        help="Run or resume a declared PPO, QMIX, PQN-VDN or PQN-IQL experiment",
     )
     training.add_argument("--config", help="Versioned JSON training settings")
     training_output = training.add_mutually_exclusive_group(required=True)
@@ -339,6 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicitly rerun the whole field; omission inherits on resume",
     )
     _execution_options(canonical)
+    _worker_option(canonical)
     tournament = commands.add_parser(
         "tournament", allow_abbrev=False, help="Run an entrant list or saved field"
     )
@@ -405,6 +417,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicitly rerun the whole field; omission inherits on resume",
     )
     _execution_options(tournament)
+    _worker_option(tournament)
 
     population_selection = commands.add_parser(
         "select-population",
@@ -514,7 +527,7 @@ def build_parser() -> argparse.ArgumentParser:
         "check",
         allow_abbrev=False,
         help=(
-            "Check an entry's commit the way we will: clone, install, "
+            "Check that an entry's commit works: clone, install, "
             "a 15-minute training test, loading, export and play limits"
         ),
     )
@@ -528,6 +541,38 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument(
         "--commit", help="The full commit SHA to check; needs --repository"
     )
+    check.add_argument(
+        "--train-minutes",
+        type=float,
+        default=15.0,
+        help="How long the training test runs (default: 15); a slow computer needs "
+        "more until the built-in trainer chooses its first model",
+    )
+    train_runs = entry_actions.add_parser(
+        "train",
+        allow_abbrev=False,
+        help="Train your ten runs, one for each of the season's seeds",
+    )
+    train_runs.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="Your entry's Git folder (default: this folder)",
+    )
+    train_runs.add_argument(
+        "--seed", type=_integer, help="Train only this one of the season's seeds"
+    )
+    pack = entry_actions.add_parser(
+        "pack",
+        allow_abbrev=False,
+        help="Build the folder of models to upload and say what is missing",
+    )
+    pack.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="Your entry's Git folder (default: this folder)",
+    )
     submit = entry_actions.add_parser(
         "submit",
         allow_abbrev=False,
@@ -538,6 +583,12 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         default=".",
         help="Your entry's Git folder (default: this folder)",
+    )
+    submit.add_argument(
+        "--models",
+        required=True,
+        metavar="NAME",
+        help="Your models on Hugging Face, for example your-name/my-method",
     )
     submit.add_argument(
         "--no-browser",
@@ -672,9 +723,29 @@ def _cell(value: object) -> str:
 
 
 def _print_result(
-    result: EvaluationResult | TournamentResult, *, tournament: bool
+    result: EvaluationResult | TournamentResult,
+    *,
+    tournament: bool,
+    save_setting: str = "--output-dir",
 ) -> None:
-    """Print bounded raw and head-to-head previews without fitting or saving."""
+    """Print bounded raw and head-to-head previews without fitting or saving.
+
+    The CLI and the Hydra evaluation scripts (experiments.hydra.run_evaluation)
+    both print results through this function, so they show the same table.
+
+    Parameters
+    ----------
+    result : EvaluationResult or TournamentResult
+        The finished API result. Up to 32 rows of its episodes (or tournament
+        rankings) and of its head-to-head table are read and printed.
+    tournament : bool
+        True prints tournament rankings; False prints evaluation fields and
+        episodes.
+    save_setting : str, default="--output-dir"
+        The caller's name for the output folder setting. When result.run_dir
+        is None, the closing hint tells the reader to set it, for example
+        "evaluation.output_dir" in a Hydra script.
+    """
     print(f"Status: {result.status.capitalize()}")
     if result.run_dir is None:
         print("Results Were Not Saved")
@@ -756,11 +827,11 @@ def _print_result(
     for path in result.replay_paths:
         print(f"Replay: {path}")
     if result.run_dir is None:
-        print("Use --output-dir or Python for complete later result access.")
+        print(f"Use {save_setting} or Python for complete later result access.")
         if result.replays:
             print(
                 "New replay captures were not saved; "
-                "use --output-dir to open them later."
+                f"use {save_setting} to open them later."
             )
 
 
@@ -771,6 +842,11 @@ def _run_experiment(command: str, arguments: dict[str, Any]) -> None:
     challenger loading, including capacity checks, so their references reach
     those APIs unchanged. No parser path imports a researcher factory.
     """
+    import os
+
+    if arguments.get("max_workers", 1) > 1:
+        # Before JAX starts, so this process leaves the card's memory to its workers.
+        os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
     import marl_battlegrounds as marl_bgs
 
     if command == "evaluate":
@@ -895,13 +971,14 @@ def _study_progress(
 
 
 def _run_entry(namespace: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
-    """Call the one Python function behind ``entry new``, ``check`` or ``submit``.
+    """Call the one Python function behind an ``entry`` command.
 
     Parameters
     ----------
     namespace : argparse.Namespace
-        Parsed ``entry`` arguments. ``entry_action`` is ``"new"``, ``"check"``
-        or ``"submit"``; the other fields are that action's flags.
+        Parsed ``entry`` arguments. ``entry_action`` is ``"new"``,
+        ``"check"``, ``"train"``, ``"pack"`` or ``"submit"``; the other fields
+        are that action's flags.
     parser : argparse.ArgumentParser
         The package parser, used only to report a usage error.
 
@@ -923,11 +1000,11 @@ def _run_entry(namespace: argparse.Namespace, parser: argparse.ArgumentParser) -
 
     Notes
     -----
-    ``marl_battlegrounds.entry`` owns all the work and prints its own progress,
-    links and next steps; this helper adds only the final pass or fail line of
-    ``check``. Errors such as ValueError and OSError reach ``main``, which
-    prints them and returns 1. File, process and network effects are those of
-    ``new_entry``, ``check_entry`` and ``submit_entry``.
+    ``marl_battlegrounds.entry`` and ``entry_runs`` own all the work and print
+    their own progress, links and next steps; this helper adds only the final
+    pass or fail line of ``check``. Errors such as ValueError and OSError
+    reach ``main``, which prints them and returns 1. File, process and network
+    effects are those of the function called.
     """
     action: str = namespace.entry_action
     folder: str | None = namespace.path
@@ -940,21 +1017,38 @@ def _run_entry(namespace: argparse.Namespace, parser: argparse.ArgumentParser) -
     from marl_battlegrounds.entry import check_entry, new_entry, submit_entry
 
     try:
+        if action in ("train", "pack"):
+            from marl_battlegrounds.entry_runs import pack_entry, train_entry
+
+            if action == "train":
+                train_entry(folder or ".", seed=namespace.seed)
+            else:
+                pack_entry(folder or ".")
+            return 0
         if action == "new":
             assert folder is not None  # argparse requires the new folder.
             new_entry(folder, name=namespace.name)
             return 0
         if action == "submit":
-            submit_entry(folder or ".", open_browser=not namespace.no_browser)
+            submit_entry(
+                folder or ".",
+                models=namespace.models,
+                open_browser=not namespace.no_browser,
+            )
             return 0
-        result = check_entry(folder or ".", repository=repository, commit=commit)
+        result = check_entry(
+            folder or ".",
+            repository=repository,
+            commit=commit,
+            train_minutes=namespace.train_minutes,
+        )
     except RuntimeError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     if result.passed:
         print("Entry Check: Passed")
         return 0
-    print("Entry Check: Failed (a must-pass step failed)")
+    print("Entry Check: Not Passed")
     return 1
 
 

@@ -1,0 +1,22 @@
+# Label a leaderboard entry that arrives without the form's "submission" label.
+# GitHub drops the labels of an issue that somebody without push access opens
+# through the GitHub CLI or the API. This workflow puts the label back.
+name: Label entries
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: contains(github.event.issue.body, '### Repository URL') && contains(github.event.issue.body, '### Commit SHA')
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh issue edit "$NUMBER" --add-label submission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}

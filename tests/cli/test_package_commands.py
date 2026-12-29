@@ -10,6 +10,8 @@ capacities pass through unchanged. Fresh-execution flags preserve explicit true
 and false values; omission inherits saved settings. Canonical conditions remain
 owned by its released field. The head-to-head preview prints the shared
 accessor's counts and points, with exact IDs beside possibly repeated names.
+When results were not saved, its closing hint names the caller's output
+setting: --output-dir by default, or one such as evaluation.output_dir.
 The entry commands (new, check, submit) each call their one entry function
 once with the parsed values; check returns 1 when a must-pass step failed;
 check refuses --repository without --commit, or with a folder, before the
@@ -438,6 +440,7 @@ def test_ordered_rosters_and_all_explicit_evaluation_options(
         ["tournament", "--entrants", "random,tdm-alpha", "--red-zone-depth", "nan"],
         ["canonical", "--red-zone-depth", "5.0"],
         ["entry"],
+        ["entry", "submit"],
         ["entry", "check", "--commit", "0" * 40],
         ["entry", "check", "mine", "--repository", "url", "--commit", "0" * 40],
     ),
@@ -465,23 +468,39 @@ def test_usage_errors_do_not_load_methods(
         ),
         (
             ["entry", "check"],
-            ("check_entry", (".",), {"repository": None, "commit": None}),
+            (
+                "check_entry",
+                (".",),
+                {"repository": None, "commit": None, "train_minutes": 15.0},
+            ),
             True,
         ),
         (
             ["entry", "check", "mine"],
-            ("check_entry", ("mine",), {"repository": None, "commit": None}),
+            (
+                "check_entry",
+                ("mine",),
+                {"repository": None, "commit": None, "train_minutes": 15.0},
+            ),
             False,
         ),
         (
             ["entry", "check", "--repository", "url", "--commit", "0" * 40],
-            ("check_entry", (".",), {"repository": "url", "commit": "0" * 40}),
+            (
+                "check_entry",
+                (".",),
+                {"repository": "url", "commit": "0" * 40, "train_minutes": 15.0},
+            ),
             True,
         ),
-        (["entry", "submit"], ("submit_entry", (".",), {"open_browser": True}), True),
         (
-            ["entry", "submit", "mine", "--no-browser"],
-            ("submit_entry", ("mine",), {"open_browser": False}),
+            ["entry", "submit", "--models", "me/mine"],
+            ("submit_entry", (".",), {"models": "me/mine", "open_browser": True}),
+            True,
+        ),
+        (
+            ["entry", "submit", "mine", "--models", "me/mine", "--no-browser"],
+            ("submit_entry", ("mine",), {"models": "me/mine", "open_browser": False}),
             True,
         ),
     ),
@@ -670,6 +689,13 @@ def test_preview_reads_one_chunk_and_closes_iterator(
     assert "Unavailable" in output and "Up to 32 Rows" in output
     assert "Head to Head — Up to 32 Rows" in output
     assert "a\tSame\tb\tSame\t3\t1\t1\t1\t5.0\t2.0\t3.0" in output
+    assert "Use --output-dir or Python" in output
+    _cli._print_result(
+        cast(EvaluationResult, fake),
+        tournament=False,
+        save_setting="evaluation.output_dir",
+    )
+    assert "Use evaluation.output_dir or Python" in capsys.readouterr().out
 
 
 def test_cpu_evaluation_matches_python_and_preserves_replays(
