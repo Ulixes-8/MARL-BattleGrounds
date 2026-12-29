@@ -1,6 +1,7 @@
 """Verify fast corner-graph TDM bots, registrations, legacy parity and DELTA Burst.
 
 Contracts checked:
+- Relay Five plays legal, repeatable full games as both teams on three maps.
 - Legacy tdm-alpha, tdm-beta and tdm-gamma keep exact public signatures,
   controller_identity digests and empty variables.
 - tdm-alpha-v2, tdm-beta-v2, tdm-gamma-v2 and tdm-delta register in policy(),
@@ -51,6 +52,7 @@ from marl_battlegrounds.evaluation.policy_execution import (
     controller_identity,
     policy,
 )
+from marl_battlegrounds.modes.team_deathmatch.bots import relay_five
 from marl_battlegrounds.modes.team_deathmatch.bots.alpha import (
     reactive_tdm_alpha_policy,
 )
@@ -652,3 +654,70 @@ def test_v2_bot_on_unseen_map_stays_legal_and_moves_toward_visible_enemy() -> No
         )
     )
     assert end_dist < start_dist - 0.5
+
+
+type _RelayFrame = tuple[
+    EnvState, Observation, ActionMask, Array, Array, Array, Array, Array
+]
+
+
+def test_relay_five_self_play_is_legal_and_repeatable() -> None:
+    configs = [_tdm_config(map_id) for map_id in (0, 12, 42)]
+    tables = build_fast_navigation_tables(configs)
+    initial = jnp.stack([jnp.asarray(relay_five.RELAY_FIVE_INITIAL_CARRY)] * 5)
+
+    @jax.jit
+    def tick(
+        cfg: EnvConfig,
+        state: EnvState,
+        obs: Observation,
+        mask: ActionMask,
+        a: Array,
+        b: Array,
+        key: Array,
+    ) -> _RelayFrame:
+        act_key, step_key = jax.random.split(key)
+        action, a, b = apply_policies(
+            relay_five.decide,
+            relay_five.decide,
+            tables,
+            tables,
+            a,
+            b,
+            build_observations(obs, cfg),
+            mask,
+            jax.random.split(act_key, 10),
+        )
+        state, obs, _, done, mask, info = core.step(cfg, state, mask, action, step_key)
+        facts = info.transition_facts.action_acceptance_facts
+        rejected = (
+            facts.submitted_action_tuple_is_out_of_domain_by_actor
+            | facts.in_domain_move_action_is_rejected_by_actor
+            | facts.in_domain_combat_action_pair_is_rejected_by_actor
+        )
+        heads = jnp.stack(tuple(action), axis=-1)
+        return state, obs, mask, a, b, heads, rejected, done.done
+
+    reset = cast(
+        Callable[[EnvConfig, Array], tuple[EnvState, Observation, ActionMask, object]],
+        jax.jit(core.reset),
+    )
+
+    def play(cfg: EnvConfig) -> tuple[np.ndarray, np.ndarray]:
+        state, obs, mask, _ = reset(cfg, jax.random.key(0))
+        a, b = initial, initial
+        trace: list[Array] = []
+        for key in jax.random.split(jax.random.key(1), cfg.max_steps):
+            frame = cast(_RelayFrame, tick(cfg, state, obs, mask, a, b, key))
+            state, obs, mask, a, b, heads, rejected, done = frame
+            assert not np.any(rejected)
+            trace.append(heads)
+            if bool(done):
+                return np.stack(trace), np.asarray(state.team_deathmatch_scores)
+        pytest.fail("The game did not finish within its step limit")
+
+    for cfg in configs:
+        first, scores = play(cfg)
+        again, replay_scores = play(cfg)
+        np.testing.assert_array_equal(first, again)
+        np.testing.assert_array_equal(scores, replay_scores)
