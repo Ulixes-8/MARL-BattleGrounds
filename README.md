@@ -16,20 +16,30 @@
 
 **MARL-BattleGrounds (MARL-BGs)** is an easy-to-use, JAX-native benchmark
 for heterogeneous and competitive team-vs-team multi-agent reinforcement
-learning (MARL). MARL environments tend to be fast and simple, like SMAX,
-or rich and costly, like Dota 2. MARL-BGs fills the missing middle, giving
-you rich team play with fast, cheap experiments on one GPU.
+learning (MARL). MARL environments rarely offer true specialists, agents with
+distinct abilities that synergize with allies and counter enemies. They also tend
+to be fast and simple, like SMAX, or rich and costly, like Dota 2. MARL-BGs fills
+both gaps: rich team play between specialists, with fast, cheap experiments on one GPU.
 
 Two teams of up to five agents fight on 52 hand-designed maps. Each agent is
 a Mage, Warrior, Hunter, Rogue or Priest, classes inspired by World of
 Warcraft®.
 
 - **Bring any method.** Use plain JAX `reset` and `step`, or start from nine
-  built-in learners, with trained teams on Hugging Face.
+  built-in learners.
+- **Play with and against public policies.** More than 100 policies are ready to
+  use: 96 trained teams from nine algorithms on
+  [Hugging Face](https://huggingface.co/MARL-BattleGrounds) and five scripted
+  opponents in the package, with more added every season. Evaluate against them,
+  train with them, or use them as unfamiliar teammates.
+- **Keep everything in one place.** Built-in tools cover the whole research
+  workflow: self-play, curricula, opponent pools, population training with PSRO,
+  mixed teams, cross-play, zero-shot coordination, ad hoc teamwork, LLM agents,
+  human-AI teaming, and an analytical replay viewer.
 - **Compare methods fairly.** One call plays any set of methods in a round robin
-  on held-out maps, scored by point margin and Elo. Eight endgame scenarios, each
-  with a verified winning plan, test skills such as agent modeling and multi-step
-  planning.
+  on held-out maps, scored by point margin and Elo. Eight challenging endgame
+  scenarios, each with a verified solution, test skills such as agent modeling and
+  multi-step planning.
 - **Enter the leaderboard.** A recurring official tournament applies the same
   protocol to submissions: everyone trains the same ten runs on the same budget,
   every method plays every other, and the nine best are the season's Big 9. Can
@@ -54,11 +64,16 @@ curl -L https://github.com/Ulixes-8/MARL-BattleGrounds/archive/refs/tags/v1.1.1.
 cd MARL-BattleGrounds-1.1.1 && sh start.sh
 ```
 
-In your own Python project (Python 3.12 to 3.14; 3.14 recommended):
+In your own Python project (Python 3.12 to 3.14; 3.14 recommended), to run on the CPU:
 
 ```bash
-pip install "marl-battlegrounds[all]"           # CPU
-pip install "marl-battlegrounds[all,cuda13]"    # NVIDIA GPU, driver 580 or newer
+pip install "marl-battlegrounds[all]"
+```
+
+Or, to run on an NVIDIA GPU (driver 580 or newer):
+
+```bash
+pip install "marl-battlegrounds[all,cuda13]"
 ```
 
 With Docker or Podman, on any system (for an NVIDIA GPU, add `--gpus all` and use the `1.1.1-cuda12` tag):
@@ -93,8 +108,8 @@ On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541
 ## Train
 
 One command trains recurrent IPPO with the tuned settings (250 million game steps)
-against itself, its past copies and the four scripted opponents, and keeps its best
-checkpoint on the validation maps. [What Training Costs](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/performance.md#what-training-costs)
+against itself, its past copies and four of the five scripted opponents (all but
+`tdm-relay-five`), and keeps its best checkpoint on the validation maps. [What Training Costs](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/performance.md#what-training-costs)
 gives the time and memory on one GPU.
 
 ```bash
@@ -128,7 +143,7 @@ print(ranks["policy"], ranks["elo"])  # one Elo fit over all games
 
 Put the folders of your own trained models into the list, with any baselines you like.
 If you trained each method several times, `result.method_rankings` averages its runs
-([Compare Methods over Several Runs](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournaments.md#compare-methods-over-several-runs)).
+([Compare Methods Over Several Runs](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournaments.md#compare-methods-over-several-runs)).
 
 To analyze your own tournament, point the
 [analysis notebook](https://colab.research.google.com/github/Ulixes-8/MARL-BattleGrounds/blob/main/examples/evaluate/evaluation_analysis.ipynb) at it with
@@ -170,7 +185,7 @@ All nine methods also have ten trained teams each, one per training seed:
 
 ## Leaderboard
 
-**Season 2 is open.** Enter with version 1.1.0 or later.
+**Season 2 is open** until 00:00 UK time on March 25, 2027. Enter with version 1.1.0 or later; you need 1.1.1 or later if one program decides for the whole team or teammates send each other messages.
 
 A recurring official tournament applies the round robin above to submissions, and anyone can download its teams as opponents or teammates. Its [leaderboard](https://marl-battlegrounds.com/#leaderboard) ranks methods by Elo. Each row is one method, rated over its ten training runs, with its point margin beside it. A new table is published every three months: the leaderboard shows when entries close, and the [Tournament Rules](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournament_rules.md) say who may enter and set the limits.
 
@@ -179,14 +194,18 @@ Any method that runs as pure JAX and exports to our portable model file may ente
 ```bash
 python -m marl_battlegrounds entry new my-method
 cd my-method
-# put your method into the starter (entry.yaml and my_entry/)
+# put your method into the starter, in entry.yaml and my_entry
 git add . && git commit -m "My method"
-uv run python -m marl_battlegrounds entry check     # does your code work?
+# check that your code works
+uv run python -m marl_battlegrounds entry check
 git remote add origin <your GitHub repository URL>
 git push -u origin HEAD
-uv run python -m marl_battlegrounds entry train     # train the ten seeds
-uv run python -m marl_battlegrounds entry pack      # build the folder to upload
-uv run hf auth login                                # once: log in to Hugging Face
+# train the ten seeds
+uv run python -m marl_battlegrounds entry train
+# build the folder to upload
+uv run python -m marl_battlegrounds entry pack
+# log in to Hugging Face, once
+uv run hf auth login
 uv run hf upload <your-name>/my-method runs/entry/models .
 uv run python -m marl_battlegrounds entry submit --models <your-name>/my-method
 ```

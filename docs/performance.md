@@ -97,11 +97,14 @@ Speed is the median update. The hours are computed from the first 10 million gam
 
 ```bash
 export CUDA_MPS_PIPE_DIRECTORY=$HOME/.nvidia-mps CUDA_MPS_LOG_DIRECTORY=$HOME/.nvidia-mps-log
-mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"  # folders of your own
-nvidia-cuda-mps-control -d  # start NVIDIA's sharing service, before the runs
+# make the two folders of your own
+mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+# start MPS, the sharing service of NVIDIA, before the runs
+nvidia-cuda-mps-control -d
 python -m marl_battlegrounds.experiments.train -m method=mappo seed=1,2 retain_all_actors=false \
   'resources={devices:[{device:GPU-00000000-0000-0000-0000-000000000000,max_workers:2,memory_fraction:0.45}]}' output_dir=runs/pair
-echo quit | nvidia-cuda-mps-control  # stop the service, after every run has ended
+# stop the service, after every run has ended
+echo quit | nvidia-cuda-mps-control
 ```
 
 One run leaves part of a fast GPU idle, so several runs side by side finish more training per hour.
@@ -181,7 +184,7 @@ marl_bgs.battle_client(map_id=47, team_a="manual", team_b="tdm-beta-v2")
 ```
 
 The BattleClient compiles the first turn before the page opens, which takes seconds; no later turn compiles
-again. The first use of a version 2 scripted team, `tdm-delta` or `tdm-relay-five` on a machine also builds the
+again. The first use of `tdm-delta`, `tdm-relay-five` or a version 2 scripted team on a machine also builds the
 scripted teams' route tables, once, which takes about a minute. The analytical Replay Viewer prepares every agent's view
 before it opens; switching between agents is then almost instant.
 

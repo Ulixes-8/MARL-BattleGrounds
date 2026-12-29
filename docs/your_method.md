@@ -64,8 +64,8 @@ mixed = marl_bgs.team(shared, "tdm-beta-v2", slots=[[0, 1, 2], [3, 4]])
 A `Policy` decides for one agent; `shared_policy` runs it for every agent (shared weights,
 separate memory) and `independent_policies([...])` uses one per slot. `execution="host"` runs
 plain Python, such as a served language model. `team` mixes methods by slot; `load_method` loads one by name.
-A team of these that samples its actions has the same chances from its model file as live, but
-draws other random numbers, so its games differ.
+If such a team samples its actions, its model file uses the same probabilities but draws other
+random numbers, so its games differ from the live ones.
 
 **Watch Out:** a host method gets one full NumPy batch: check `inputs.valid` and leave
 other games alone. A `module:function` reference runs local code; load only code you trust.
@@ -95,7 +95,7 @@ rollout = jax.jit(lambda weights, carry: jax.lax.scan(partial(step, weights), ca
 carry, (data, learning) = rollout(weights, (key, obs, state, memory))  # data.rewards: (16, 32, 5)
 ```
 
-This reuses `mine` and `weights` from the first block. `apply_systems` picks both teams' actions,
+This reuses `mine` and `weights` from above. `apply_systems` picks both teams' actions,
 `env.step` plays them and `env.reset_done` restarts finished games. Without Systems, use
 `env.policy_inputs(obs, state, team=0)` for a team's permitted views and `env.join_actions(a, b)`.
 
@@ -150,7 +150,7 @@ round per stage. The actor must be a JAX System whose memory has a leading game 
 
 ```python
 import marl_battlegrounds as marl_bgs
-# step_fn(carry, None) returns (next_carry, (transition, info, policy_trace)).
+# Write step_fn yourself: step_fn(carry, None) returns (next_carry, (transition, info, policy_trace)).
 with marl_bgs.RunWriter("runs/my-learner", phase="training", policies={"team_a": mine, "team_b": foe}) as writer:
     carry, transitions = marl_bgs.collect_rollout(step_fn, carry, num_steps=128, writer=writer)
     token = writer.checkpoint_recording()  # save it with your learner checkpoint

@@ -15,7 +15,7 @@ marl_bgs.battle_client(map_id=0, team_a="manual", team_b="tdm-alpha-v2")
 Python runs the match; your browser shows it. The call compiles the first turn once
 ("preparing the first turn (compiling once)"), opens your default browser at a local
 address and waits until you press Exit or Ctrl-C. The page ships in the package: no Node or Docker.
-The first use of a version 2 scripted team, `tdm-delta` or `tdm-relay-five` on a machine also builds the scripted teams'
+The first use of `tdm-delta`, `tdm-relay-five` or a version 2 scripted team on a machine also builds the scripted teams'
 route tables, once, which takes about a minute.
 
 **Watch Out:** closing the tab leaves the game running; open the printed address again

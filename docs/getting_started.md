@@ -8,7 +8,12 @@ Website: https://marl-battlegrounds.com/#start
 
 ```bash
 pip install "marl-battlegrounds[all]"
-pip install "marl-battlegrounds[all,cuda13]"   # Linux with an NVIDIA GPU
+```
+
+On Linux with an NVIDIA GPU (driver 580 or newer), install this instead:
+
+```bash
+pip install "marl-battlegrounds[all,cuda13]"
 ```
 
 `all` adds the nine built-in learners, Hydra launchers, notebook tools and still

@@ -53,7 +53,7 @@ Three learners have no donor file. We wrote them ourselves:
 | TarMAC | Das et al., ICML 2019 | `baselines/ppo.py`, on recurrent MAPPO | The paper's equations, and XuanCe's attention at `2e3f206c71d303c0c6cf62a919efb038331c616a` (MIT); the authors released no code |
 | PQN-IQL | Independent Q-learning | `baselines/pqn.py`, on recurrent PQN-VDN | Our own tests |
 
-The donors supply the learning math only. MARL-BattleGrounds keeps its own
+For the learners, the donors supply the learning math only. MARL-BattleGrounds keeps its own
 environment, actor inputs, action rules, evaluation, recording, checkpoints,
 validation and studies. MARL-BattleGrounds itself is Apache 2.0.
 
@@ -120,9 +120,9 @@ print(QMIXConfig().reward_scale, QMIXConfig().spawn_frame)                      
 | Predicted observations are scaled by each field's largest value | POAM, MIX | Large raw numbers, such as health, would otherwise fill the loss. |
 | Rewards are contrasted in random sets of at most 2,048 rows | MIX | The authors use the whole minibatch as one set, and memory grows with the square of the set. |
 | The critic's own weights use `value_coefficient`; the gate takes the value loss at 1.0 | MIX | The gate learns as in the authors' code, which adds the policy and value losses with equal weight, and the critic is trained as for every other method. |
-| Returns go on past a rollout's end with the critic's value and stop at a real ending | BM-POAM, SM-POAM | Our rollouts cut games into parts. The authors train on whole games and add zeros at the end; `boundary_mode="zero"` brings this back. |
+| Returns go on past a rollout's end with the critic's value and stop at a real ending | BM-POAM, SM-POAM | Rollouts here cut games into parts. The authors train on whole games and add zeros at the end; `boundary_mode="zero"` brings this back. |
 | The sum of the agents' values is trained toward the average reward of the same agents | SM-POAM | The authors' games give one team reward. With a shared team reward both are the same number. |
-| The optional Huber loss treats errors of both signs alike | SM-POAM | The authors' function returns 0 for large negative errors; their settings leave it off, and so do ours. |
+| The optional Huber loss treats errors of both signs alike | SM-POAM | The authors' function returns 0 for large negative errors; their settings leave it off, and so do the settings here. |
 | One set of generated weights for each class, not for each agent | HyperMARL | Any class can play in any slot, so an agent's weights follow its class and never its slot number. |
 | A class is described by 13 public numbers, such as its health and speed | HyperMARL | The authors use the agent's number or a learned vector; `capability_mode="learned_embeddings"` learns a vector for each class. |
 | Movement helper replaced by `choose_fast_move`; constant 1.0 weights folded out | `tdm-relay-five` | Uses the shared corner-graph tables to plan around walls and run faster; targeting, healing, formation, Ultimate timing and per-actor memory stay unchanged. |

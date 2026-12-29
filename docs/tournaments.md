@@ -66,12 +66,16 @@ matchups old. Leave out table rows that the record does not count yet; `load_res
 ## Play Several Matchups at Once
 
 ```bash
-export XLA_PYTHON_CLIENT_PREALLOCATE=false        # leave the card's memory to the workers
+# leave the memory of the card to the workers
+export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export CUDA_MPS_PIPE_DIRECTORY=$HOME/.nvidia-mps CUDA_MPS_LOG_DIRECTORY=$HOME/.nvidia-mps-log
-mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"  # folders of your own
-nvidia-cuda-mps-control -d                        # NVIDIA's sharing service (MPS)
+# make the two folders of your own
+mkdir -p "$CUDA_MPS_PIPE_DIRECTORY" "$CUDA_MPS_LOG_DIRECTORY"
+# start MPS, the sharing service of NVIDIA
+nvidia-cuda-mps-control -d
 python -m marl_battlegrounds tournament --config field.json --output-dir runs/field --max-workers 4
-echo quit | nvidia-cuda-mps-control               # stop the service afterward
+# stop the service afterward
+echo quit | nvidia-cuda-mps-control
 ```
 
 One matchup leaves most of a modern GPU idle. `max_workers` plays several matchups at
@@ -111,7 +115,7 @@ that file, not to where you run the command (a Python mapping uses the current
 folder). Unknown fields fail. A call argument may fill an empty field, but if
 both give a value they must agree.
 
-## Compare Methods over Several Runs
+## Compare Methods Over Several Runs
 
 ```python
 runs = {
@@ -264,19 +268,28 @@ You send two things: the Git commit with your code, and one public Hugging Face
 repository with the models of your ten runs. Five steps:
 
 ```bash
-python -m marl_battlegrounds entry new my-method     # writes the starter
-cd my-method                                         # put your method into it, then:
+# write the starter, then put your method into it
+python -m marl_battlegrounds entry new my-method
+cd my-method
 
-git add . && git commit -m "My method"               # the commit that trains your models
-uv run python -m marl_battlegrounds entry check      # 1. does your code install, train, export and play?
-git remote add origin <your GitHub repository URL>   # once: connects your folder to your GitHub repository
-git push -u origin HEAD                              # puts your code on GitHub
-uv run python -m marl_battlegrounds entry train      # 2. trains the season's ten seeds, one after another
-uv run python -m marl_battlegrounds entry pack       # 3. builds runs/entry/models and says what is missing
+# make the commit that trains your models
+git add . && git commit -m "My method"
+# step 1, check that your code installs, trains, exports and plays
+uv run python -m marl_battlegrounds entry check
+# connect your folder to your GitHub repository, once, and put your code there
+git remote add origin <your GitHub repository URL>
+git push -u origin HEAD
+# step 2, train the ten seeds of the season, one after another
+uv run python -m marl_battlegrounds entry train
+# step 3, build runs/entry/models and hear what is missing
+uv run python -m marl_battlegrounds entry pack
 
-uv run hf auth login                                 # once: logs you in to Hugging Face
-uv run hf upload <your-name>/my-method runs/entry/models .   # 4. puts the folder on Hugging Face
-uv run python -m marl_battlegrounds entry submit --models <your-name>/my-method   # 5. checks the upload and opens the form
+# log in to Hugging Face, once
+uv run hf auth login
+# step 4, put the folder on Hugging Face
+uv run hf upload <your-name>/my-method runs/entry/models .
+# step 5, check the upload and open the form
+uv run python -m marl_battlegrounds entry submit --models <your-name>/my-method
 ```
 
 You have entered when you press the button on the GitHub page that step 5 opens. The time
@@ -329,7 +342,7 @@ entry.save_model(model(best_weights), best_steps, chosen=True)   # the model to 
 - **Stop training at 250 million game steps,** as above: validation games count toward the 255 million too.
 - **Several stages in one run?** Count on; `steps` never starts again from 0.
 - **A mistake shows early.** `entry.save_model` stops the run and says why if no entry could be made from it, for example when the model from before training was never saved. In a run that has all its models, wrong `best_steps` never stop the last call: a warning says what it did instead. After each run, `entry train` names the model that will be entered.
-- **The folder** in `ENTRY_OUTPUT` need not exist. Your loop may save files of its own there, under other names than `step-*.zip`, `chosen.txt` and `run_details.json`; `entry pack` leaves them out.
+- **The folder** in `ENTRY_OUTPUT` need not exist. Your loop may save files of its own there, under other names than `step-*.zip`, `chosen.txt`, `commit.txt` and `run_details.json`; `entry pack` leaves them out.
 - **On an RTX 50 card,** such as the RTX 5090 that the limits are set for, an open XLA bug can silently change the results of loops you compile yourself. `entry check` and `entry train` turn its cause off. When you try your loop by hand, do it where you compile, as [entry_loop.py](../examples/your_method/entry_loop.py) does ([why](your_method.md#your-own-compiled-loop)).
 - **Is your whole training one jitted scan?** Save from inside it, right after each update, with `steps` that include this update. Save the model you want to enter after the scan, as above:
 
@@ -444,11 +457,12 @@ When nothing is missing, it says so, with the number of runs and models and the 
   trains without internet, so a model missing from the list shows here.
 
 **An entry made with version 1.0.3 or 1.0.4** does not know the season's seeds. Make a
-new starter with 1.1.1 and move your method into it, or change `==1.0.4` to `==1.1.1` on
-both marl-battlegrounds lines in `pyproject.toml`, run `uv lock`, let your train command
+new starter with 1.1.1 and move your method into it, or set both
+marl-battlegrounds lines in `pyproject.toml` to `==1.1.1`, run `uv lock`, let your train command
 use `$ENTRY_SEED` and `$ENTRY_OUTPUT`, let `load()` read the folder in `ENTRY_OUTPUT`,
 and commit. An entry made with 1.1.0 needs 1.1.1 only if one program decides for the
-whole team: change `==1.1.0` to `==1.1.1` on both lines, run `uv lock` and commit.
+whole team or teammates send each other messages: change `==1.1.0` to `==1.1.1` on both lines,
+run `uv lock` and commit.
 
 ### How We Score
 
