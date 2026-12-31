@@ -49,18 +49,18 @@ config = training.tuned_config("happo", seed=1, retain_all_actors=False,
                                ppo={"actor_lr": 3e-4})  # change what you like; the rest stays tuned
 ```
 
-Naming a method gives the learner settings, reward, number of games and 250,675,200 transitions of
-the baselines' ten training runs. Both ways give the same settings. They name no opponents, so games are
+Naming a method gives the learner settings, reward, number of games and 250,675,200 transitions with
+which the baselines were trained over 10 seeds. Both ways give the same settings. They name no opponents, so games are
 80% self-play and 20% past copies, and no validation opponents, so there is no best checkpoint
 until you add some, as the command does.
 
-To repeat the ten runs of a method, opponents included, start its launch file from the repository's folder:
+To train a method over the same 10 seeds again, opponents included, start its launch file from the repository's folder:
 
 ```bash
 python -m marl_battlegrounds study start --config scripts/paper_experiments/tdm_baselines/final/happo.yaml --output-dir runs/final-happo
 ```
 
-| Part | What the Ten Runs Used |
+| Part | What All 10 Seeds Used |
 | --- | --- |
 | Training opponents | 60% the learner itself, 20% its 12 newest saved copies, 15% the six Season 0 models, 5% the older `tdm-alpha`, `tdm-beta` and `tdm-gamma` |
 | Season 0 models | Early saves at first; later saves take over at 40, 60, 80 and 100 million steps |

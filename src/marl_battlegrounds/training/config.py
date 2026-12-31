@@ -135,8 +135,8 @@ def _validate_shaping_number(value: float, *, name: str) -> None:
 class TrainConfig:
     """Declare one experiment without opening files or starting a backend.
 
-    ``training.tuned_config(method)`` returns a method's settings from the paper's ten
-    training runs.
+    ``training.tuned_config(method)`` returns the settings with which the paper
+    trains a method over 10 seeds.
 
     Parameters
     ----------

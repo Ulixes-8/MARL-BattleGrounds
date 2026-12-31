@@ -48,7 +48,7 @@ MODULES = (
         "Language-Model Systems (`from marl_battlegrounds import llm`)",
     ),
     ("marl_battlegrounds.entry", "Leaderboard Entries (`entry`)"),
-    ("marl_battlegrounds.entry_runs", "An Entry's Ten Runs (`entry_runs`)"),
+    ("marl_battlegrounds.entry_runs", "Training an Entry Over 10 Seeds (`entry_runs`)"),
     ("marl_battlegrounds.baselines.config", "Learner Settings (`baselines.config`)"),
     ("marl_battlegrounds.policies.input", "Policy Inputs (`policies.input`)"),
     ("marl_battlegrounds.tasks", "Tasks, Maps and Scenarios (`tasks`)"),

@@ -1,23 +1,22 @@
 """Check packaged settings and previews against the existing public config API.
 
-The default recipe applies the tuned settings of each method's ten training runs over
-the API defaults: learner settings, games, reward, the 250,675,200-step budget with
-its 33 check steps, and the runs' past-copy, validation-map, seed-pair, save-interval
-and actor-retention settings. The expected values below are written out independently
-of the package's table. tuned_config gives the same settings in Python, both equal
-each method's launch file in scripts/paper_experiments/tdm_baselines/final/ apart
-from its seeds and opponents, and changes keep every other tuned value.
-Cover all original fields (plus actor retention, the Q methods' reward_scale,
-PQN normalization, TarMAC's messages and message_rounds, PPO's
-critic_use_uncontrolled, greedy_eval, agent_model, bm_poam and hypermarl,
-and validation_maps, validation_num_envs, validation_chunk_size,
-task and validate_training_partners, whose defaults are left out of saved configs),
-eight method groups,
-complete pool replacement, ordinary Hydra overrides and rejection paths. Each method's
-software_check settings file also builds a valid TrainConfig on its own, as the
-every-method software check reads it without the method group. Subprocess probes
-forbid numerical imports, factory calls and workers. These are software checks,
-not learning experiments.
+The default recipe applies the tuned settings that each method trains with over 10
+seeds, on top of the API defaults: learner settings, games, reward, the
+250,675,200-step budget with its 33 check steps, and the runs' past-copy,
+validation-map, seed-pair, save-interval and actor-retention settings. The expected
+values below are written out independently of the package's table. tuned_config gives
+the same settings in Python, both equal each method's launch file in
+scripts/paper_experiments/tdm_baselines/final/ apart from its seeds and opponents, and
+changes keep every other tuned value. Cover all original fields (plus actor retention,
+the Q methods' reward_scale, PQN normalization, TarMAC's messages and message_rounds,
+PPO's critic_use_uncontrolled, greedy_eval, agent_model, bm_poam and hypermarl, and
+validation_maps, validation_num_envs, validation_chunk_size, task and
+validate_training_partners, whose defaults are left out of saved configs), eight
+method groups, complete pool replacement, ordinary Hydra overrides and rejection
+paths. Each method's software_check settings file also builds a valid TrainConfig on
+its own, as the every-method software check reads it without the method group.
+Subprocess probes forbid numerical imports, factory calls and workers. These are
+software checks, not learning experiments.
 """
 
 import json

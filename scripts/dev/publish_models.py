@@ -19,7 +19,6 @@ makes the release public. Everything goes to the Hugging Face organization
     uv run --no-sync python scripts/dev/publish_models.py upload \\
         CLEAN2/tdm-season-0-recurrent-ippo --private
     uv run --no-sync python scripts/dev/publish_models.py collections --private
-    uv run --no-sync python scripts/dev/publish_models.py org-card --release CLEAN2
     uv run --no-sync python scripts/dev/publish_models.py publish
     uv run --no-sync python scripts/dev/publish_models.py cards
     uv run --no-sync python scripts/dev/publish_models.py redo tdm-season-0-qmix
@@ -51,13 +50,13 @@ What each command reads and writes:
 - ``upload`` scans one built folder, creates its repository as private if it
   does not exist yet, refuses to change any released file, uploads the folder
   and checks every uploaded file's SHA-256 against the Hub's own record.
-- ``collections`` creates the two collections as private. ``org-card`` writes
-  the organization card (``README.md`` of the Space ``MARL-BattleGrounds/README``)
-  from a built release and removes the Space's default page.
+- ``collections`` creates the two collections as private.
 - ``cards`` brings the citation of every card (the six Season 0 models, the nine
-  methods' ten runs, both results datasets and the organization) up to date with
+  Season 1 methods, both results datasets and the organization) up to date with
   the README's ``## Citation``. Run it after that section changes; keep
   ``CITATION.cff``'s preferred citation the same (a test checks that they agree).
+  The rest of the organization card, ``README.md`` of the Space
+  ``MARL-BattleGrounds/README``, is edited on Hugging Face.
 - ``publish`` makes the six model repositories, the dataset, the two
   collections and the organization card public.
 - ``redo`` deletes and recreates one ``tdm-season-0-*`` repository, only while
@@ -142,11 +141,8 @@ OLD_CODE_URLS = (
 GUIDE_URL = f"{CODE_URL}/blob/main/docs/released_models.md"
 # The public page naming each learner's code donors, their commits and licenses.
 METHOD_SOURCES_URL = f"{CODE_URL}/blob/main/docs/method_sources.md"
-# The public rulebook; the dataset and organization cards link its leaderboard.
-RULES_URL = f"{CODE_URL}/blob/main/docs/tournament_rules.md"
-ROUND_ROBIN_URL = f"{CODE_URL}/blob/main/docs/tournaments.md#run-a-round-robin"
 # The site's definitions of the leaderboard's Execution and Teammate Messages
-# columns. The model, dataset and organization cards link it.
+# columns. The model and dataset cards link it.
 DEFINITIONS_URL = (
     "https://marl-battlegrounds.com/#leaderboard-rules~execution-and-teammate-messages"
 )
@@ -154,8 +150,7 @@ DEFINITIONS_URL = (
 # match_model_files accepts only format 1 files, whose decision program decides
 # for each agent on its own row and has no message output, so every card says
 # Decentralized and None. Before this tool accepts format 2, which can say
-# Centralized or Next tick, these values must come from each file instead. The
-# two definitions in ORG_EXECUTION copy the rules page word for word.
+# Centralized or Next tick, these values must come from each file instead.
 EXECUTION_LINES = (
     "- **Execution:** Decentralized (the model decides for each agent separately;"
     f" [leaderboard definitions]({DEFINITIONS_URL}))\n"
@@ -165,42 +160,6 @@ DATASET_EXECUTION = (
     "All nine teams, and every training opponent, are decentralized and send no\n"
     f"teammate messages ([leaderboard definitions]({DEFINITIONS_URL})).\n"
 )
-# The nine methods of the ten-run study, in alphabetical order.
-LEADERBOARD = f"""\
-## Compare Your Method
-
-Researchers compare any set of methods in a round robin on held-out maps, scored
-by point margin and Elo. The [Tournaments guide]({ROUND_ROBIN_URL}) shows how to run
-one.
-
-Nine baseline methods, each trained ten times on Team Deathmatch (TDM), are ready to
-play:
-
-- [Feedforward IPPO](https://huggingface.co/{ORG}/tdm-season-1-feedforward-ippo)
-- [Feedforward MAPPO](https://huggingface.co/{ORG}/tdm-season-1-feedforward-mappo)
-- [HAPPO](https://huggingface.co/{ORG}/tdm-season-1-happo)
-- [PQN-IQL](https://huggingface.co/{ORG}/tdm-season-1-pqn-iql)
-- [PQN-VDN](https://huggingface.co/{ORG}/tdm-season-1-pqn-vdn)
-- [QMIX](https://huggingface.co/{ORG}/tdm-season-1-qmix)
-- [Recurrent IPPO](https://huggingface.co/{ORG}/tdm-season-1-recurrent-ippo)
-- [Recurrent MAPPO](https://huggingface.co/{ORG}/tdm-season-1-recurrent-mappo)
-- [TarMAC](https://huggingface.co/{ORG}/tdm-season-1-tarmac)
-
-Each repository holds all ten runs of one method. Use them as opponents,
-teammates or starting points for your own training; each card shows how to load a
-team.
-"""
-ORG_EXECUTION = f"""\
-## How the Models Run
-
-Every model here is decentralized: it decides for each agent separately, using
-only that agent's view (which includes what its teammates see), its own memory
-and the messages sent to it. A centralized model would pick all five actions
-together, so on the same tick it could also use each teammate's memory and
-actions. Only TarMAC's agents send messages; a teammate hears them on the next
-tick. The rules define both in the
-[Execution and Teammate Messages columns]({DEFINITIONS_URL}).
-"""
 # The day the clean copy replaced every released file, once (see clean).
 RE_RELEASE_DAY = "10 October 2026"
 DATASET_URL = f"https://huggingface.co/datasets/{ORG}/{DATASET_REPO}"
@@ -485,7 +444,7 @@ MODELS = (
     ),
 )
 MODEL_REPOS = tuple(model.repo for model in MODELS)
-# The nine methods' ten training runs and their tournament. This tool updates only
+# The nine methods trained over 10 seeds, and their tournament. This tool updates only
 # the citations on their cards; it does not build or upload them.
 SEASON_1_DATASET_REPO = "tdm-season-1-results"
 SEASON_1_REPOS = (
@@ -1831,195 +1790,6 @@ def build_dataset(
     return target
 
 
-@dataclass(frozen=True)
-class OrgRow:
-    """One model's row in the organization card's table.
-
-    Attributes
-    ----------
-    repo : str
-        Repository name inside the organization.
-    label : str
-        The model's display name, such as ``"Recurrent IPPO"``.
-    saves : int
-        Number of released saves (rows of ``steps.csv``).
-    """
-
-    repo: str
-    label: str
-    saves: int
-
-
-def org_rows(release: Path) -> list[OrgRow]:
-    """Read the organization card's table from a built release folder.
-
-    Parameters
-    ----------
-    release : Path
-        The ``--out`` folder of ``build`` and ``build-dataset``: it holds the six
-        model repository folders and ``tdm-season-0-results/``. Only read.
-
-    Returns
-    -------
-    list of OrgRow
-        One row per model, in Season 0 rank order.
-
-    Raises
-    ------
-    PublishError
-        A repository folder, ``entrants.csv`` or ``ratings.csv`` is missing, or
-        a model has no ratings row.
-    """
-    dataset = release / DATASET_REPO
-    try:
-        with (dataset / "entrants.csv").open(newline="") as file:
-            entrants = {row["entrant"]: row for row in csv.DictReader(file)}
-        with (dataset / "season-0-ratings/ratings.csv").open(newline="") as file:
-            ratings = {row["entrant"]: row for row in csv.DictReader(file)}
-        rows: list[tuple[int, OrgRow]] = []
-        for model in MODELS:
-            with (release / model.repo / "steps.csv").open(newline="") as file:
-                saves = sum(1 for _ in csv.DictReader(file))
-            entrant = next(
-                name
-                for name, row in entrants.items()
-                if row["released_name"].startswith(f"{ORG}/{model.repo}@")
-            )
-            rating = ratings[entrant]
-            row = OrgRow(model.repo, rating["label"], saves)
-            rows.append((int(rating["rank"]), row))
-    except (OSError, KeyError, StopIteration, ValueError) as error:
-        raise PublishError(
-            f"Cannot read the card table from {release}: {error}"
-        ) from error
-    return [row for _, row in sorted(rows, key=lambda pair: pair[0])]
-
-
-def org_card(rows: Sequence[OrgRow], citation: tuple[str, str | None]) -> str:
-    """Return the organization card: the ``README.md`` of the Space ``README``.
-
-    Parameters
-    ----------
-    rows : sequence of OrgRow
-        The released models, in the order to show (see org_rows).
-    citation : tuple of (str, str or None)
-        The paper's BibTeX entry and arXiv id (see paper_citation).
-
-    Returns
-    -------
-    str
-        Space YAML metadata (static SDK), then the card in plain English: the
-        tagline, the arXiv badge (when ``citation`` has an arXiv id), what
-        MARL-BGs is (its opening follows the repository README's), the game
-        and its classes, what wins and what its leaderboard rewards, the nine
-        methods (LEADERBOARD), the Season 0 starter set, how the models
-        run (ORG_EXECUTION), the one-line names, three lines of code,
-        who may enter the leaderboard, links, the citation and the contact.
-        Hugging Face shows this file as the organization card when the Space
-        has no ``index.html``.
-    """
-    example = f"{ORG}/tdm-season-0-recurrent-ippo"
-    arxiv = citation[1]
-    badge = (
-        f"[![arXiv](https://img.shields.io/badge/arXiv-{arxiv}-b31b1b.svg)]"
-        f"(https://arxiv.org/abs/{arxiv})\n\n"
-        if arxiv
-        else ""
-    )
-    table = "\n".join(
-        f"| [{row.label}](https://huggingface.co/{ORG}/{row.repo}) | {row.saves:,} |"
-        for row in rows
-    )
-    return f"""---
-title: MARL-BattleGrounds
-sdk: static
-pinned: false
----
-
-# MARL-BattleGrounds
-
-**The JAX-native Benchmark for Heterogeneous and Competitive Multi-agent Reinforcement Learning: built from scratch by researchers, for researchers.**
-
-{badge}[MARL-BattleGrounds]({CODE_URL}) (MARL-BGs) is an easy-to-use, JAX-native
-benchmark for heterogeneous and competitive team-vs-team multi-agent
-reinforcement learning (MARL). MARL environments rarely offer true specialists,
-agents with distinct abilities that synergize with allies and counter enemies. They
-also tend to be fast and simple, like SMAX, or rich and costly, like Dota 2. MARL-BGs
-fills both gaps: rich team play between specialists, with fast, cheap experiments on
-one GPU.
-
-Two teams of up to five agents fight on 52 hand-designed maps. Each agent is a
-Mage, Warrior, Hunter, Rogue or Priest, classes inspired by World of Warcraft®.
-Each class is built to help allies and counter enemies, so the game is designed
-to reward the team that best coordinates its specialists, not the team with the
-best individual agents.
-
-{LEADERBOARD}
-## The Season 0 Starter Set
-
-Six earlier TDM models, one training run each. They load by name in three lines,
-and the nine baselines trained against their saves. Each repository holds a
-portable JAX file for every save up to 250 million steps, `steps.csv` (one row
-per save, with its validation result where one exists) and the training records.
-
-| Model | Saves |
-|---|---:|
-{table}
-
-Their own tournament is the [Season 0 table]({SEASON_0_TABLE_URL}). Every game
-is in the same dataset, [{ORG}/{DATASET_REPO}]({DATASET_URL}).
-
-{ORG_EXECUTION}
-## Use a Season 0 Model in Three Lines
-
-```bash
-pip install "marl-battlegrounds>=1.1.0"
-```
-
-```python
-import marl_battlegrounds as marl_bgs
-
-system = marl_bgs.load_method("{example}@final")
-result = marl_bgs.evaluate(system, "tdm-alpha-v2", num_episodes=20)
-```
-
-With no `@`, a name gives the save that played Season 0. Add `@final` (the last
-save), `@100M` (the nearest save at or before 100,000,000 steps) or an exact step
-such as `@99_942_400` to pick another. Each file downloads once, is checked
-before use and needs no account or token. Saved results record the exact file
-and commit, so a resumed run loads the same file.
-
-## The Official Tournament
-
-A recurring official tournament applies the same protocol to submissions, and
-anyone can download its teams as opponents or teammates. Every method sent to its
-[leaderboard]({RULES_URL}) is trained with the same budget on the same machine, so
-the leaderboard rewards methods that are efficient in both samples and compute.
-
-Any method that runs as pure JAX and exports to our portable model file may
-enter, not only MARL: learned, scripted, search-based, hybrid or built on a
-language model. Every entrant and its
-saved models are released here with its season's table, so the opponent pool
-keeps growing. The [rules]({RULES_URL}) say whom an entry
-plays, how it joins and when each season closes, and the
-[README]({CODE_URL}#leaderboard) shows how to enter.
-
-## Links
-
-- Code: [{CODE_URL.removeprefix("https://")}]({CODE_URL})
-- Install: `pip install marl-battlegrounds` ([PyPI](https://pypi.org/project/marl-battlegrounds/))
-- How to use the released models: [the Released Models guide]({GUIDE_URL})
-- Website: [marl-battlegrounds.com](https://marl-battlegrounds.com)
-- Collections: **Season 0 (TDM)** (the six models and the results) and
-  **General Pool (TDM)** (the six models, then every new entrant)
-
-{citation_section(*citation)}
-## Contact
-
-Questions: {CONTACT}. Everything here is released under Apache-2.0.
-"""  # noqa: E501
-
-
 _SAVE_STEP = re.compile(r"_(?:actor|checkpoint|past)_step_(\d+)_")
 # Where each kind of text file sits decides how a training opponent is named:
 # files outside the dataset name the dataset with its commit; files inside it
@@ -2769,66 +2539,6 @@ def _drop_space_defaults(api: HfApi, *, dry_run: bool) -> None:
             )
 
 
-def org_card_command(api: HfApi, release: Path, *, private: bool, dry_run: bool) -> int:
-    """Upload the organization card, creating its Space when it does not exist.
-
-    Parameters
-    ----------
-    api : HfApi
-        The Hub client.
-    release : Path
-        The built release folder, read for the card's table (see org_rows).
-    private : bool
-        Visibility for a Space this call creates. An existing Space keeps its
-        visibility.
-    dry_run : bool
-        True prints the calls and the card text and makes no call.
-
-    Returns
-    -------
-    int
-        0 after the upload; 1 when the card text fails the secret or local path
-        scan.
-
-    Raises
-    ------
-    PublishError
-        The release folder lacks what the table needs, or README.md has no paper
-        citation.
-
-    Notes
-    -----
-    The Space's default ``index.html`` and ``style.css`` are deleted, so Hugging
-    Face shows ``README.md`` as the organization card.
-    """
-    text = org_card(org_rows(release), paper_citation(_README.read_text())).encode()
-    if scan_bytes(text, _token_bytes()) or _local_path_findings("README.md", text):
-        print("refused: the organization card may hold a secret or a local path")
-        return 1
-    _call(
-        dry_run,
-        api.create_repo,
-        ORG_CARD_REPO,
-        repo_type="space",
-        space_sdk="static",
-        private=private,
-        exist_ok=True,
-    )
-    _call(
-        dry_run,
-        api.upload_file,
-        path_or_fileobj=text,
-        path_in_repo="README.md",
-        repo_id=ORG_CARD_REPO,
-        repo_type="space",
-        commit_message="Update the organization card",
-    )
-    _drop_space_defaults(api, dry_run=dry_run)
-    if dry_run:
-        print(text.decode())
-    return 0
-
-
 def cards(api: HfApi, *, dry_run: bool) -> int:
     """Bring every card's citation up to date with the README's.
 
@@ -3061,23 +2771,19 @@ def main(argv: Sequence[str] | None = None, api: HfApi | None = None) -> int:
     send = commands.add_parser("upload", help="upload one built folder, private")
     send.add_argument("folder", type=Path)
     gather = commands.add_parser("collections", help="create the two collections")
-    card = commands.add_parser("org-card", help="upload the organization card")
-    card.add_argument(
-        "--release", type=Path, required=True, help="the built release folder"
-    )
     refresh = commands.add_parser(
         "cards", help="bring every card's citation up to date with README.md"
     )
     public = commands.add_parser("publish", help="make the whole release public")
     again = commands.add_parser("redo", help="delete and recreate a private repository")
     again.add_argument("repo")
-    for command in (send, gather, card):
+    for command in (send, gather):
         command.add_argument(
             "--private",
             action="store_true",
             help="create private repositories (required for upload and collections)",
         )
-    for command in (send, gather, card, refresh, public, again):
+    for command in (send, gather, refresh, public, again):
         command.add_argument(
             "--dry-run", action="store_true", help="print the calls and make none"
         )
@@ -3133,13 +2839,6 @@ def main(argv: Sequence[str] | None = None, api: HfApi | None = None) -> int:
             case "collections":
                 return collections(
                     hub, private=arguments.private, dry_run=arguments.dry_run
-                )
-            case "org-card":
-                return org_card_command(
-                    hub,
-                    arguments.release,
-                    private=arguments.private,
-                    dry_run=arguments.dry_run,
                 )
             case "cards":
                 return cards(hub, dry_run=arguments.dry_run)

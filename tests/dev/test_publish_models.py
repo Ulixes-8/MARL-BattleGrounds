@@ -37,14 +37,12 @@ and a fake Hugging Face client. They check these contracts of
   ``metadata.derived_from`` and keeps the run's own ID; a cleaned model file
   keeps its program, weights and memory bytes.
 - Cards cite the paper from the README's citation, never the software;
-  ``with_citation`` replaces only that section and adds the arXiv tag. The
-  organization card shows the arXiv badge only when the citation has an
-  arXiv id. The real README's paper citation names the same title, authors in
-  order, proceedings, year and link as ``CITATION.cff``'s preferred citation.
+  ``with_citation`` replaces only that section and adds the arXiv tag. The real
+  README's paper citation names the same title, authors in order, proceedings,
+  year and link as ``CITATION.cff``'s preferred citation.
 - Every card says how its models run: the model card gives the Execution and
-  Teammate Messages lines right after the method, the dataset card's opening
-  paragraph ends with its sentence, and the organization card's paragraph
-  follows the scripted bots'.
+  Teammate Messages lines right after the method, and the dataset card's opening
+  paragraph ends with its sentence.
 """
 
 # The fake inputs reuse the tool's private artifact paths.
@@ -749,11 +747,6 @@ def test_cards_cite_the_paper_and_take_its_arxiv_number(paper_readme: Path) -> N
     assert "Paper: https://arxiv.org/abs/2610.01234" in new and numbered in new
     assert new.endswith("## License\n\nApache.\n")
     assert publish.with_citation(new, numbered, "2610.01234") == new
-    badge = "[![arXiv](https://img.shields.io/badge/arXiv-2610.01234-b31b1b.svg)]"
-    assert badge + "(https://arxiv.org/abs/2610.01234)\n" in publish.org_card(
-        [], (numbered, "2610.01234")
-    )
-    assert "img.shields.io/badge/arXiv" not in publish.org_card([], (entry, None))
 
 
 def test_cards_command_refreshes_every_released_page(
@@ -774,11 +767,9 @@ def test_cards_command_refreshes_every_released_page(
             return ["README.md"]
 
     assert publish.main(["cards"], api=cast(HfApi, CardHub())) == 0
-    linked = re.findall(
-        r"huggingface\.co/([\w-]+/tdm-season-1-[\w-]+)", publish.LEADERBOARD
-    )
-    assert len(set(linked)) == 9
-    models = [*linked, *(f"{publish.ORG}/{repo}" for repo in publish.MODEL_REPOS)]
+    methods = [repo for repo in publish.SEASON_1_REPOS if not repo.endswith("-results")]
+    assert len(set(methods)) == 9
+    models = [f"{publish.ORG}/{repo}" for repo in (*methods, *publish.MODEL_REPOS)]
     results = [f"{publish.ORG}/tdm-season-{season}-results" for season in (0, 1)]
     assert sorted(updated) == sorted(
         [
@@ -791,13 +782,6 @@ def test_cards_command_refreshes_every_released_page(
 
 def test_cards_say_how_the_models_run(paper_readme: Path) -> None:
     citation = publish.paper_citation(paper_readme.read_text())
-    org = publish.org_card([], citation)
-    assert f"{publish.LEADERBOARD}\n## The Season 0 Starter Set\n" in org
-    models = f"{publish.ORG_EXECUTION}\n## Use a Season 0"
-    assert f"[Season 0 table]({publish.SEASON_0_TABLE_URL})" in org
-    assert f"{publish.DATASET_URL}).\n\n{models}" in org
-    listed = re.findall(r"\[([^]]+)\]\(\S+/tdm-season-1-", publish.LEADERBOARD)
-    assert len(listed) == 9 and listed == sorted(listed)
     dataset = publish.dataset_card(7_200, [47, 48], ["opponent-a"], citation)
     assert (
         "with the current leaderboard's.\n" + publish.DATASET_EXECUTION + "\nEach model"

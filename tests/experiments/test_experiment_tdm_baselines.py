@@ -1,4 +1,4 @@
-"""Check the scripts that rebuild the paper's ten-run Team Deathmatch results.
+"""Check the scripts that rebuild the paper's Team Deathmatch results over 10 seeds.
 
 Contracts of scripts/paper_experiments/tdm_baselines/, on small made-up games:
 chosen_saves reads exactly one chosen save for each seed; read_field refuses a
@@ -27,7 +27,8 @@ a pairing reads the same from both sides; the matchup table is the same from bot
 the ranking orders methods by margin; a metric that follows margin inside every method
 correlates at one, a constant metric is not tested and one that its control explains
 fully gets p of one; a stranger's cost is the change from the whole team; the search
-table keeps six seeds; and a saved evaluation holds every column these scripts read.
+table keeps six seeds; every table builds from the saved results, with the published
+first and last place; and a saved evaluation holds every column these scripts read.
 """
 
 import csv
@@ -749,6 +750,15 @@ def test_ranking_and_matchups_agree_from_both_sides(results: Path) -> None:
         assert float(margin) == -float(mirrored) and distinct == same == "(6,000)"
         assert shares.split("/") == back.split("/")[::-1]
         assert rows[one][one] == "(2,700)"
+
+
+@pytest.mark.usefixtures("few_draws")
+def test_every_table_builds_from_the_saved_results() -> None:
+    saved = tables.HERE / "results"
+    built = {name: build(saved) for name, build in tables.BUILDERS.items()}
+    assert all(rows for made in built.values() for rows in made.values())
+    ranking = [(row["Method"], row["Elo"]) for row in built["ranking"]["ranking"]]
+    assert ranking[0] == ("TarMAC", "1,522") and ranking[-1] == ("PQN-IQL", "1,101")
 
 
 @pytest.mark.usefixtures("few_draws")

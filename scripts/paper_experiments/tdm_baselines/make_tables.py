@@ -1,13 +1,14 @@
 """Rebuild the paper's tables and figures about the 90 trained teams, one name each.
 
-    python scripts/paper_experiments/tdm_baselines/make_tables.py ranking --results R
+    python scripts/paper_experiments/tdm_baselines/make_tables.py ranking
 
 Names: ``ranking``, ``matchups``, ``teamwork``, ``teamwork-controls``, ``scenarios``,
 ``scenario-targets``, ``strangers``, ``messages``, ``learning-curves``, ``search``, or
-``all``. Each prints its tables, reads the result files that collect_games.py wrote to
-the folder in --results, and needs no GPU.
+``all``. Each prints its tables, reads the small result files in ``results/`` beside
+this script (or in --results, for games of your own that collect_games.py read), and
+needs the ``training`` and ``hydra`` extras but no GPU.
 With --output FOLDER it also writes every table as a CSV file and draws the figures of
-``ranking``, ``teamwork`` and ``learning-curves``, which needs the ``training`` extra.
+``ranking``, ``teamwork`` and ``learning-curves``.
 
 A run is one trained team, and a method has ten. Margins are points per game against
 the other 89 trained teams, each game limited to 20 points either way. A method's
@@ -42,6 +43,7 @@ from marl_battlegrounds.evaluation import tournament_statistics
 from marl_battlegrounds.evaluation.tournament_statistics import average_runs
 from marl_battlegrounds.experiments.tournament_analysis import SCREEN_COLUMNS
 
+HERE = Path(__file__).parent
 SEED = 497
 SHUFFLES = 100_000
 SHUFFLE_SEED = 20261222
@@ -143,7 +145,7 @@ def splits() -> NDArray[np.int64]:
 
 
 def rank_test(one: Sequence[float], two: Sequence[float]) -> float:
-    """Return the exact two-sided Mann-Whitney p of two methods' ten runs each.
+    """Return the exact two-sided Mann-Whitney p of two methods, each over 10 seeds.
 
     It counts every way to share the twenty runs between the two methods, so equal
     scores are handled exactly too. scipy's exact method makes no correction for them.
@@ -469,7 +471,7 @@ def teamwork(results: Path) -> Tables:
 
     Notes
     -----
-    Inside methods, the correlation is Spearman's over a method's ten runs, averaged
+    Inside methods, the correlation is Spearman's over a method's 10 seeds, averaged
     over the nine methods, and its p comes from shuffling runs inside every method.
     Between methods, it is over the nine averages, with every reordering of methods.
     Corrected p-values compare a correlation with the largest one that each shuffle
@@ -662,7 +664,7 @@ def scenario_targets(results: Path) -> Tables:
     -------
     dict of str to table
         All numbers are percentages of games in which something happened at least
-        once, averaged over a method's ten runs. ``scenario-key-steps``: the key step
+        once, averaged over a method's 10 seeds. ``scenario-key-steps``: the key step
         of each scenario's solution, with the lowest and the highest run.
         ``scenario-targets``: whom the Warrior, Hunter and Rogue use their Ultimates
         on and whom the Priest heals. ``scenario-actions``: every aimed ability, kill
@@ -838,7 +840,7 @@ def messages(results: Path) -> Tables:
     dict of str to table
         ``messages``: TarMAC's points per game and results with its messages as trained
         and with each change, always against the same opponents from the same starts;
-        and the difference from the games as trained. Averages of the ten runs, with
+        and the difference from the games as trained. Averages over the 10 seeds, with
         95% intervals.
     """
     played: dict[tuple[str, str], list[list[float]]] = defaultdict(list)
@@ -921,8 +923,9 @@ def search(results: Path) -> Tables:
     -------
     dict of str to table
         ``search-ppo``, ``search-happo`` and ``search-tarmac``: per method and setting,
-        each seed's margin per game on the validation maps after 40 million steps,
-        their mean, and the spread from the lowest seed to the highest.
+        each seed's margin per game on the validation maps, for the best save of a
+        run of 40 million steps, their mean, and the spread from the lowest seed to
+        the highest.
     """
     runs: dict[tuple[str, str, str], list[float]] = defaultdict(list)
     for row in read_rows(results / "search.csv"):
@@ -1045,7 +1048,7 @@ def main() -> None:
     """Build the tables asked for, print them and optionally save them."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("name", choices=(*BUILDERS, "all"))
-    parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--results", type=Path, default=HERE / "results")
     parser.add_argument("--output", type=Path, help="also save CSV files and figures")
     options = parser.parse_args()
     names = list(BUILDERS) if options.name == "all" else [options.name]

@@ -4,7 +4,7 @@
         python scripts/paper_experiments/tdm_baselines/extra_games.py \\
         scenarios FIELD OUTPUT --part 1/2
 
-``scenarios`` plays every trained team, and random legal actions under ten seeds, as
+``scenarios`` plays every trained team, and random legal actions over 10 seeds, as
 Team A in all eight endgame scenarios, 256 games each. ``strangers`` gives one class of
 each trained team to an agent from another run: first the next run of the same method,
 then a run of another method whose round-robin margin is closest. Each team, whole and
@@ -138,7 +138,7 @@ def choose_opponents(
 
 
 def scenario_jobs(teams: list[Team]) -> list[Job]:
-    """List the scenario games: every trained team, then random play's ten seeds."""
+    """List the scenario games: every trained team, then random play's 10 seeds."""
     jobs: list[Job] = [
         {"id": team.name, "team": team.reference, "seed": SCENARIO_SEED}
         for team in teams

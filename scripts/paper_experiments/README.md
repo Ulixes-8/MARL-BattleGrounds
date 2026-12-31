@@ -1,6 +1,6 @@
 # Reproduce the Paper
 
-This folder covers the ten training runs of nine methods, their round robin,
+This folder covers the training of nine methods over 10 seeds, their round robin,
 scenario, unfamiliar-teammate and message games, the settings searches and the speed
 measurements. For each it holds the launch files, the result tables and the
 write-ups, all made with the public MARL-BGs API. The
@@ -9,7 +9,7 @@ these commands use.
 
 | Path | What It Holds |
 |---|---|
-| [`tdm_baselines/`](tdm_baselines/) | Ten training runs of nine methods: launch files and scripts |
+| [`tdm_baselines/`](tdm_baselines/) | Nine methods, each trained over 10 seeds: launch files, scripts and result tables |
 | [`hyperparameter_search.md`](hyperparameter_search.md) | The six-method search: design, every decision and the results |
 | [`findings.md`](findings.md) | The five experiments that run as Hydra stages: method, results, limits |
 | [`speed/`](speed/) | Speed and memory of the simulator, evaluation, training and a whole run |
@@ -20,11 +20,29 @@ these commands use.
 Install the `training` and `hydra` extras. Every launcher prints its settings
 without starting work: `python scripts/paper_experiments/train.py --help`.
 
-## The Ten Training Runs of Nine Methods
+## Nine Methods, Each Trained Over 10 Seeds
 
 [`tdm_baselines/`](tdm_baselines/) holds the settings searches, the 90 training
 runs, their games on the test maps and every table and figure made from them.
-`make_tables.py --help` lists the tables.
+This rebuilds the ranking from the saved results, without a GPU:
+
+```bash
+python scripts/paper_experiments/tdm_baselines/make_tables.py ranking
+```
+
+Other names build the other tables, and `--output FOLDER` also saves CSV files
+and the figures:
+
+| Name | What It Builds |
+|---|---|
+| `ranking` | The nine methods by point margin, with their Elo (the leaderboard sorts by Elo), every run's margin and Elo, the tests between methods and the figure |
+| `matchups` | Every two methods' games |
+| `teamwork`, `teamwork-controls` | Which team behavior goes with winning, the figure, and the same with activity held fixed |
+| `scenarios`, `scenario-targets` | The eight scenarios, how often each key step happened, and who did what to whom |
+| `strangers` | What one teammate from another run costs |
+| `messages` | What TarMAC's messages are worth: its games as trained, with changed messages and without any |
+| `learning-curves` | The 34 validation checks of all 90 runs, and the figure |
+| `search` | The settings searches of the six methods built on PPO |
 
 ### Play the Games Again
 
@@ -58,11 +76,13 @@ After the last game, that command computes the ratings and their intervals for a
 A stopped command starts again where it stopped, and `--part 1/2` with
 `--part 2/2` shares the work between two processes or cards. In XLA's
 deterministic mode the same card model, code and JAX version repeat every game;
-another card can turn some games the other way.
+another card can turn some games the other way. The
+[published tournament](https://huggingface.co/datasets/MARL-BattleGrounds/tdm-season-1-results)
+names the JAX version that played each pair (`jax_version` in `matchups.csv`).
 
 ### Train the Methods Again
 
-`tdm_baselines/final/` has one launch file per method with its ten seeds, and
+`tdm_baselines/final/` has one launch file per method with its 10 seeds, and
 `tdm_baselines/search/` has the settings searches:
 
 ```bash
@@ -72,12 +92,13 @@ XLA_PYTHON_CLIENT_PREALLOCATE=false python -m marl_battlegrounds study start \
 python -m marl_battlegrounds study status /data/ten-runs/happo --progress --follow
 ```
 
-A run of 250,675,200 game steps takes 1.3 to 2.6 hours on one RTX 5090, by
-method, and a study trains its seeds one after another. The training opponents
-are saves of the six Season 0 models, which the first start downloads. Training
-runs in XLA's normal mode, so a new run follows the same recipe but does not end
-with the same weights. `collect_games.py curves RESULTS happo=/data/ten-runs/happo`
-reads the validation checks of finished studies.
+A run of 250,675,200 game steps takes 1.3 to 2.6 hours on one RTX 5090 with 512 or
+768 parallel games, by method, and a study trains its seeds one after another. The
+training opponents are saves of the six Season 0 models, which the first start
+downloads. Training runs in XLA's normal mode, so a new run follows the same
+recipe but does not end with the same weights.
+`collect_games.py curves RESULTS happo=/data/ten-runs/happo` reads the validation
+checks of finished studies.
 
 ### Measure the Speed Again
 
@@ -125,7 +146,7 @@ Retraining follows the same recipes but does not give the same weights:
 training runs in XLA's normal GPU mode, where sums can round differently from
 run to run. The tournament ran in deterministic mode, so with MARL-BGs 1.0.4
 (JAX 0.10.1) the released models repeat the reported tournament game for game.
-Version 1.1.0 uses a newer JAX: it repeats its own games, but not those.
+Versions from 1.1.0 on use a newer JAX: they repeat their own games, but not those.
 
 | File in `hyperparameter_search/` | Step | What It Holds |
 |---|---|---|
@@ -255,7 +276,8 @@ its result tables in [`results/`](results/).
 
 | Experiment | Stages | Section of `findings.md` |
 |---|---|---|
-| The Season 0 field in the eight scenarios | `scenarios`, `scenario_analysis` | Scenario Evaluation of the Season 0 Field |
+| The Season 0 field in the eight scenarios | `scenarios` | Scenario Evaluation of the Season 0 Field |
+| What goes wrong in the lost scenario games | `scenarios` with `metrics=full`, `scenario_analysis` | Why the Field Loses the Scenarios |
 | A language model against the Season 0 field | `llm_challenge`, `llm_analysis`, `llm_prompt` | A Language Model Against the Season 0 Field |
 | Zero-shot coordination with recurrent IPPO | `zero_shot_coordination`, `zero_shot_coordination_analysis` | Zero-Shot Coordination With Recurrent IPPO |
 | Human games against and alongside recurrent IPPO | `human_games`, `human_games_analysis` | Human Games Against and Alongside Recurrent IPPO |

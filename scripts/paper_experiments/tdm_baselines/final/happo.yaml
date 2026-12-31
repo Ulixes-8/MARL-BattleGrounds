@@ -1,4 +1,4 @@
-# HAPPO: the ten training runs behind the paper's results.
+# HAPPO: the training over 10 seeds behind the paper's results.
 #
 # One case, 250,675,200 game steps on seeds 20261201 to 20261210. Training opponents are weights
 # (training normalizes them): 60% the learner itself, 20% its 12 newest saved copies, 15% six

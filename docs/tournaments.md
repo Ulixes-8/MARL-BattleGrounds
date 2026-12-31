@@ -243,17 +243,16 @@ The command needs the exact run folder, as [`population_selection.py`](../exampl
 
 ## Enter the Leaderboard
 
-You train your method ten times, once with each of the season's ten seeds, and send
-your code and your models. Everyone has the same budget: 255 million game steps and
-4 hours on one RTX 5090 for each run. So the leaderboard rewards methods that are
-efficient in both samples and compute. Read the [Tournament Rules](tournament_rules.md)
-first.
+You train your method over the season's 10 seeds and send your code and your models.
+Everyone has the same budget: 255 million game steps and 4 hours on one RTX 5090 for
+each run. So the leaderboard rewards methods that are efficient in both samples and
+compute. Read the [Tournament Rules](tournament_rules.md) first.
 
 | Command | What It Does |
 | --- | --- |
 | `entry new NAME` | Writes a starter entry in the folder `NAME`: `pyproject.toml`, `entry.yaml`, a `load()` function, a README and, when uv is installed, `uv.lock`, and makes the folder a Git repository. The starter trains the released Recurrent MAPPO recipe against itself, its past saves and the scripted bots. The folder's name is your method's name unless `--name` gives another. |
 | `entry check` | Checks that your last commit works: a fresh clone, the install from `uv.lock` (which must install a released marl-battlegrounds from PyPI), the outside models listed under `starting_models` in `entry.yaml`, a 15-minute training test, loading, export to a portable model file and the speed test. |
-| `entry train` | Trains your ten runs, or one of them with `--seed`. It starts only when `entry check` has passed for the commit and the commit is pushed. |
+| `entry train` | Trains your method over the 10 seeds, or on one of them with `--seed`. It starts only when `entry check` has passed for the commit and the commit is pushed. |
 | `entry pack` | Picks the models to send, exports and loads each one, and builds the folder to upload, or says what is missing. |
 | `entry submit` | Compares the upload with your folder's list and opens the GitHub issue form, filled in (`--no-browser` only prints the link). |
 
@@ -265,7 +264,7 @@ settings, such as seeds, hyperparameters, budget or reward weights, is a duplica
 ### Train and Send Your Ten Runs
 
 You send two things: the Git commit with your code, and one public Hugging Face
-repository with the models of your ten runs. Five steps:
+repository with the models of all 10 seeds. Five steps:
 
 ```bash
 # write the starter, then put your method into it
@@ -279,7 +278,7 @@ uv run python -m marl_battlegrounds entry check
 # connect your folder to your GitHub repository, once, and put your code there
 git remote add origin <your GitHub repository URL>
 git push -u origin HEAD
-# step 2, train the ten seeds of the season, one after another
+# step 2, train over the 10 seeds of the season, one after another
 uv run python -m marl_battlegrounds entry train
 # step 3, build runs/entry/models and hear what is missing
 uv run python -m marl_battlegrounds entry pack
@@ -300,8 +299,8 @@ seeds.
 - **First `entry check`, then train.** The models belong to the commit that trained them, and `entry pack` refuses runs that another commit trained. So every repair after training means training again. `entry train` starts only when `entry check` has passed for your commit and the commit is pushed. Do not commit again before you submit.
 - **Start every run with `entry train`,** also in a cluster job, and let it finish in one go. `entry pack` refuses a run that you started by hand or resumed.
 - **Did training stop?** Delete the folder of the unfinished run and start the same command again; it skips the finished runs. Each run is checked when it ends, so a missing model shows after the first run.
-- **Several GPUs?** `entry train --seed 232735` trains one seed. Run the ten seeds in any order, on any number of machines (run `entry check` once on each), then copy the ten output folders, such as `runs/entry/seed-232735`, next to each other. On a shared folder, start each seed with `--seed`, and never delete the folder of a run that is still training.
-- **While you develop,** use any other seed, such as 0. The season's ten seeds are for the runs of the commit you send.
+- **Several GPUs?** `entry train --seed 232735` trains one seed. Run the 10 seeds in any order, on any number of machines (run `entry check` once on each), then copy the ten output folders, such as `runs/entry/seed-232735`, next to each other. On a shared folder, start each seed with `--seed`, and never delete the folder of a run that is still training.
+- **While you develop,** use any other seed, such as 0. The season's 10 seeds are for the runs of the commit you send.
 - **The built-in trainer with your own `TrainConfig`:** set `retain_all_actors=true`, or only the chosen model is kept. The starter does this already.
 - **The built-in trainer saves the right models by itself.** A loop of your own needs three calls, shown next.
 
@@ -386,7 +385,7 @@ runs/entry/models/
     └── ...
 ```
 
-- **One folder for each of the season's ten seeds.** The tree shows Season 2's; the [rules](tournament_rules.md) list all ten.
+- **One folder for each of the season's 10 seeds.** The tree shows Season 2's; the [rules](tournament_rules.md) list all 10.
 - **One file for each model,** `step-` and the game steps that the run has trained so far, nine digits in groups of three. Validation games count toward your budget, but not in this number. The built-in trainer and `entry.save_model` write these files.
 - **`config.json`** says what the models are and which code trained them:
 
@@ -411,7 +410,7 @@ seed,step,chosen,file,bytes,sha256
 
 `entry pack` writes both files and a short `README.md`. They stand at the top of your Hugging Face repository. `entry submit` notes the exact version (commit) of that repository, and only this version counts; later changes do not.
 
-- **Size:** a model file has about 3 to 19 MB, so ten runs have 1.5 to 9.5 GB. Upload some days before entries close; if the upload stops, start the same command again. If Hugging Face refuses the size, tell us in your GitHub issue.
+- **Size:** a model file has about 3 to 19 MB, so the models of all 10 seeds take 1.5 to 9.5 GB. Upload some days before entries close; if the upload stops, start the same command again. If Hugging Face refuses the size, tell us in your GitHub issue.
 - **A system written by hand** has one model, `script.zip`, beside `config.json` with `"entry_type": "scripted"`. Set `entry_type: scripted` in `entry.yaml` and let `load()` return it as a `marl_bgs.Policy` or `marl_bgs.System`. It trains nothing, so `entry check` skips the training test and you skip step 2.
 - **One program for the whole team, or messages between teammates?** Both work from version 1.1.1 on. The built-in trainer saves such runs by itself, for example of HAPPO or TarMAC, and a loop of your own passes its `System` to `entry.save_model`. The file plays every game on its own and starts it with fresh memory, so no game of your batch may change another one; `entry check` tells you if one does.
 
@@ -467,14 +466,14 @@ run `uv lock` and commit.
 ### How We Score
 
 **The Season.** We publish a new leaderboard at 00:00 UK time (Europe/London) on January
-1, April 1, July 1 and October 1. Season 1's table is published on January 1, 2027. Season
+1, April 1, July 1 and October 1. Season 1's table was published on January 1, 2027. Season
 2's entries close at 00:00 UK time on March 25, 2027, and its table is published on April
 1, 2027. The website's [leaderboard](https://marl-battlegrounds.com/#leaderboard) shows the
 current table. Every season's table, games and models are on Hugging Face.
 
 **Your Entry Arrives.** We test that your code installs, trains, exports and plays. If your
 entry fails because of a fault, you may repair it once, until 00:00 UK time on March 28.
-Commit the repair and train the ten runs again. A weak result is not a fault. If your
+Commit the repair and train over the 10 seeds again. A weak result is not a fault. If your
 repository is private, tick the box on the form: we
 reply with a read-only key for that one entry, which you add as a deploy key with write
 access off.
@@ -496,8 +495,8 @@ access off.
 **The Ratings.**
 
 - We fit one joint Elo for all teams of the season, as in
-  [Read the Ratings](#read-the-ratings). A method's Elo is the average of its ten teams'
-  Elos, and a system written by hand has its one team's Elo. The point margin stands
+  [Read the Ratings](#read-the-ratings). A method's Elo is the average over its 10
+  seeds, and a system written by hand has its one team's Elo. The point margin stands
   beside it: Elo counts who won, and margin counts by how much.
 - The nine methods with the highest Elo are the season's Big 9. They are entered in the
   next season automatically, with the same models unless new ones are sent. If an entry is
@@ -511,8 +510,8 @@ access off.
 
 **Why These Numbers.**
 
-- **Ten runs with the same seeds for everyone:** every method counts by the average of
-  its ten teams.
+- **The same 10 seeds for everyone:** every method counts by its average over the 10
+  seeds.
 - **One budget for everyone** means an entry wins by learning more from each game step.
 - **The play limits** exist because every entry becomes a downloadable training opponent,
   so a slow or memory-hungry one would slow down everyone who trains against it.

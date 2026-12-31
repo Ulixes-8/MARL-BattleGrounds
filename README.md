@@ -41,9 +41,9 @@ inspired by World of Warcraft®.
   scenarios, each with a verified solution, test skills such as agent modeling and
   multi-step planning.
 - **Enter the leaderboard.** A recurring official tournament applies the same
-  protocol to submissions: everyone trains the same ten runs on the same budget,
-  every method plays every other, and the nine best are the season's Big 9. Can
-  yours be one of them?
+  protocol to submissions: everyone trains over the same 10 seeds on the same
+  budget, every method plays every other, and the nine best are the season's Big 9.
+  Can yours be one of them?
 - **Watch and play.** Step through any game in the Replay Viewer, or play with
   or against your agents in the BattleClient.
 
@@ -103,7 +103,7 @@ for _ in range(50):
     observation, state = env.reset_done(reset_key, state)  # restart finished games
 ```
 
-On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541 game steps per second (random legal actions, compilation excluded). Training a baseline for 250 million game steps takes 1.3 to 2.6 hours on one RTX 5090.
+On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541 game steps per second (random legal actions, compilation excluded). Each baseline trains for 250 million game steps in 1.3 to 2.6 hours on one RTX 5090 with 512 or 768 parallel games.
 
 ## Train
 
@@ -180,16 +180,16 @@ Every save of the six Season 0 models, from 0 to 250 million steps, loads by nam
 `marl_bgs.load_method("MARL-BattleGrounds/tdm-season-0-recurrent-ippo@final")`
 ([Released Models](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/released_models.md)).
 
-All nine methods also have ten trained teams each, one per training seed:
+All nine methods were also trained over 10 seeds, with one team per seed:
 [Season 1 Models](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/released_models.md#season-1-models-ten-teams-per-method).
 
 ## Leaderboard
 
 **Season 2 is open** until 00:00 UK time on March 25, 2027. Enter with version 1.1.0 or later; you need 1.1.1 or later if one program decides for the whole team or teammates send each other messages.
 
-A recurring official tournament applies the round robin above to submissions, and anyone can download its teams as opponents or teammates. Its [leaderboard](https://marl-battlegrounds.com/#leaderboard) ranks methods by Elo. Each row is one method, rated over its ten training runs, with its point margin beside it. A new table is published every three months: the leaderboard shows when entries close, and the [Tournament Rules](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournament_rules.md) say who may enter and set the limits.
+A recurring official tournament applies the round robin above to submissions, and anyone can download its teams as opponents or teammates. Its [leaderboard](https://marl-battlegrounds.com/#leaderboard) ranks methods by Elo. Each row is one method, rated over its 10 seeds, with its point margin beside it. A new table is published every three months: the leaderboard shows when entries close, and the [Tournament Rules](https://github.com/Ulixes-8/MARL-BattleGrounds/blob/main/docs/tournament_rules.md) say who may enter and set the limits.
 
-Any method that runs as pure JAX and exports to our portable model file may enter, not only MARL: learned, scripted, search-based or hybrid. You train ten runs with the season's ten seeds, on any GPU, and send your code and your models. Everyone has the same budget, so the leaderboard rewards methods that are efficient in both samples and compute. After the close, all methods play each other on the test maps and are rated with draw-aware Elo; the nine highest are the season's Big 9.
+Any method that runs as pure JAX and exports to our portable model file may enter, not only MARL: learned, scripted, search-based or hybrid. You train your method over the season's 10 seeds, on any GPU, and send your code and your models. Everyone has the same budget, so the leaderboard rewards methods that are efficient in both samples and compute. After the close, all methods play each other on the test maps and are rated with draw-aware Elo; the nine highest are the season's Big 9.
 
 ```bash
 python -m marl_battlegrounds entry new my-method
@@ -200,7 +200,7 @@ git add . && git commit -m "My method"
 uv run python -m marl_battlegrounds entry check
 git remote add origin <your GitHub repository URL>
 git push -u origin HEAD
-# train the ten seeds
+# train over the 10 seeds
 uv run python -m marl_battlegrounds entry train
 # build the folder to upload
 uv run python -m marl_battlegrounds entry pack

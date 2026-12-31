@@ -1,8 +1,8 @@
 """Download the 90 trained teams and write the field file that the other scripts read.
 
-Each of the nine methods has ten training runs on Hugging Face, and each run has
-one chosen save, picked on the validation maps. This script downloads those 90 saves
-(about 0.6 GB) and lists them in FOLDER/field.json:
+Each of the nine methods was trained over 10 seeds. Every seed's run is on Hugging
+Face with one chosen save, picked on the validation maps. This script downloads those
+90 saves (about 0.6 GB) and lists them in FOLDER/field.json:
 
     python scripts/paper_experiments/tdm_baselines/make_field.py FOLDER
 

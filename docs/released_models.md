@@ -8,7 +8,7 @@ teammates.
 The six trained models of the Season 0 starter set are on Hugging Face, with a file for every save from
 the start of training to 250 million steps. Load any save by its name, play against
 it, train against it, or start your own training from it. All nine
-methods also have [ten trained teams each](#season-1-models-ten-teams-per-method).
+methods were also [trained over 10 seeds](#season-1-models-ten-teams-per-method).
 
 Website: https://marl-battlegrounds.com/#models
 
@@ -66,7 +66,7 @@ system = marl_bgs.load_method(f"{name}@{best['step']}")
 
 ## Season 1 Models: Ten Teams per Method
 
-Nine methods were each trained ten times, with seeds 20261201 to 20261210 and
+Nine methods were each trained over 10 seeds, 20261201 to 20261210, with
 250,675,200 game steps per run. Each method has its own repository:
 [`tdm-season-1-recurrent-mappo`](https://huggingface.co/MARL-BattleGrounds/tdm-season-1-recurrent-mappo),
 [`tdm-season-1-recurrent-ippo`](https://huggingface.co/MARL-BattleGrounds/tdm-season-1-recurrent-ippo),
@@ -233,6 +233,10 @@ with open(path, newline="") as file:
     ratings = list(csv.DictReader(file))
 print(ratings[0]["label"], ratings[0]["elo"])
 ```
+
+[`MARL-BattleGrounds/tdm-season-1-results`](https://huggingface.co/datasets/MARL-BattleGrounds/tdm-season-1-results)
+holds all 400,500 games of Season 1's round robin, the leaderboard of the nine methods and
+the rating of each of their 90 teams.
 
 ## Training Curves
 

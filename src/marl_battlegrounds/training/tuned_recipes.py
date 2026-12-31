@@ -2,9 +2,10 @@
 
 TUNED_RECIPES is the one home of these settings. tuned_config returns them as a
 TrainConfig, and scripts/dev/generate_experiment_configs.py writes Hydra's
-``recipe=default`` files from them. They are the settings of the ten training runs
-that scripts/paper_experiments/tdm_baselines/final/ declares for each method, without
-the opponents, which those files name. Importing this module starts no JAX device.
+``recipe=default`` files from them. They are the settings that
+scripts/paper_experiments/tdm_baselines/final/ trains over 10 seeds for each method,
+without the opponents, which those files name. Importing this module starts no JAX
+device.
 """
 
 from collections.abc import Mapping

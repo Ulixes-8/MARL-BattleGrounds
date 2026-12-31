@@ -4,7 +4,7 @@ See how fast MARL-BattleGrounds runs, what each optional feature costs, and how 
 
 Website: https://marl-battlegrounds.com/#performance
 
-On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541 game steps per second (random legal actions, compilation excluded). Training a baseline for 250 million game steps takes 1.3 to 2.6 hours on one RTX 5090.
+On one RTX 5090 with 16,384 parallel 5v5 games, the simulator alone runs 946,541 game steps per second (random legal actions, compilation excluded). Each baseline trains for 250 million game steps in 1.3 to 2.6 hours on one RTX 5090 with 512 or 768 parallel games.
 
 ## How Fast
 

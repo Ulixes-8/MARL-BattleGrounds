@@ -1,10 +1,10 @@
-"""Train an entry's ten runs and pack their models into one folder to upload.
+"""Train an entry over 10 seeds and pack the models into one folder to upload.
 
 The command line calls ``train_entry`` (``python -m marl_battlegrounds entry
 train``) and ``pack_entry`` (``entry pack``). This module owns the layout of the
 finished folder and the rule that all ten runs are complete (``missing_models``).
 ``_entry_models`` owns which models one run must hold and how its folder is read.
-``entry`` owns the season's ten seeds, ``entry.yaml``, the names of the runs'
+``entry`` owns the season's 10 seeds, ``entry.yaml``, the names of the runs'
 folders, the Git checks and the submission form.
 
 Every seed's run is one folder, such as ``seed-232735``, inside the ``output``
@@ -71,7 +71,7 @@ _COMMIT_FILE = "commit.txt"
 
 
 def missing_models(rows: Iterable[Mapping[str, str]]) -> list[str]:
-    """Name every model that a ``saves.csv`` lacks, over all ten seeds.
+    """Name every model that a ``saves.csv`` lacks, over all 10 seeds.
 
     Parameters
     ----------
@@ -119,7 +119,7 @@ def missing_models(rows: Iterable[Mapping[str, str]]) -> list[str]:
 
 
 def train_entry(path: str | os.PathLike[str] = ".", *, seed: int | None = None) -> None:
-    """Train an entry's runs, one after another, with the season's ten seeds.
+    """Train an entry over the season's 10 seeds, one run after another.
 
     Each run is the ``train`` command of ``entry.yaml``, started at the top of
     the repository with two environment variables: ``ENTRY_SEED``, the run's

@@ -94,7 +94,7 @@ SEEDS = (
     831369,
     970858,
 )
-"""The season's ten seeds, drawn at random: every entry trains one run with each."""
+"""The season's 10 seeds, drawn at random: every entry trains one run per seed."""
 
 MAX_TRAIN_HOURS = 4
 """The most hours that one run of an entry may train on OFFICIAL_GPU."""
@@ -736,13 +736,13 @@ name: "{title}"
 
 # The command that trains one run. Change it to train your own method: `entry
 # train` refuses this starter's command. A shell (/bin/sh) runs it at the top of
-# this repository, once for each of the season's ten seeds, with two variables
+# this repository, once for each of the season's 10 seeds, with two variables
 # that it must use unchanged: ENTRY_SEED, the seed, and ENTRY_OUTPUT, the folder
 # this run saves its models in. A training loop of your own saves them with
 # entry.save_model, see README.md.
 train: {train}
 
-# The folder that holds the ten runs, one folder for each seed, inside this
+# The folder that holds the runs, one folder for each seed, inside this
 # repository. Git must ignore it (see .gitignore).
 output: runs/entry
 
@@ -814,7 +814,7 @@ uv run python -m marl_battlegrounds entry check
 # connect your GitHub repository, once
 git remote add origin <your GitHub repository URL>
 git push -u origin HEAD
-# train the ten seeds
+# train over the 10 seeds
 uv run python -m marl_battlegrounds entry train
 # build the folder to upload
 uv run python -m marl_battlegrounds entry pack

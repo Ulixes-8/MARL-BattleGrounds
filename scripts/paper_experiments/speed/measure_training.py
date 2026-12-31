@@ -1,7 +1,7 @@
 """Time training and its memory for one method at one number of parallel games.
 
-The run uses the settings of the paper's ten runs, and only the number of games
-changes. ``--opponents self`` plays every game against the current weights.
+The run uses the settings that the paper trains over 10 seeds, and only the number
+of games changes. ``--opponents self`` plays every game against the current weights.
 ``--opponents paper`` plays the opponents that the paper's runs meet at their start:
 60% the learner itself, 20% its saved copies, 15% six released teams and 5% the three
 scripted bots. The script trains ``--updates`` updates, leaves out the first
@@ -55,7 +55,7 @@ LAUNCH_FILES = Path(__file__).resolve().parents[1] / "tdm_baselines" / "final"
 def paper_opponents(
     method: str,
 ) -> tuple[dict[str, float], dict[str, str], list[str]]:
-    """Read the opponents that a method's ten runs meet at their start.
+    """Read the opponents that a method's runs meet at their start.
 
     Parameters
     ----------

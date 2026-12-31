@@ -6,7 +6,7 @@ October 1. Entries close at 00:00 UK time seven days before; for Season 2 that
 is March 25, 2027.
 
 After the close, every team of every entry plays 100 games against every other
-team. A method's Elo is the average of its ten teams. The nine methods with the
+team. A method's Elo is the average over its 10 seeds. The nine methods with the
 highest Elo are that season's Big 9. They are entered in the next season
 automatically, with the same models unless new ones are sent.
 
@@ -14,8 +14,8 @@ automatically, with the same models unless new ones are sent.
    [portable model file](tournaments.md#enter-the-leaderboard) may enter. A
    system written by hand trains nothing, so it enters as one team and skips
    rules 2 and 3.
-2. **The Same Ten Runs for Everyone.** Every new entry trains the same ten runs,
-   on any GPU: one run for each of the season's ten seeds. We draw the seeds at
+2. **The Same 10 Seeds for Everyone.** Every new entry trains over the season's
+   10 seeds, on any GPU, with one run for each seed. We draw the seeds at
    random and post them here when the season opens, and your code uses them
    unchanged. Season 2's seeds are 232735, 238987, 417373, 562873, 579636,
    602793, 613020, 716986, 831369 and 970858. You may not choose other seeds,
@@ -42,7 +42,7 @@ automatically, with the same models unless new ones are sent.
 8. **No Duplicates.** Enter as often as you like, but we skip entries that
    differ only in settings, such as seeds, hyperparameters, budget or reward
    weights, from another entry of the season.
-9. **Send Every Checkpoint.** For each of the ten seeds, send the model saved
+9. **Send Every Checkpoint.** For each of the 10 seeds, send the model saved
    before training starts, one model for every 5 million game steps after that,
    and the one that your run chose to enter. The command `entry pack` builds the
    folder and lists anything that is missing; [the

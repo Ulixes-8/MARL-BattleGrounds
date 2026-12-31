@@ -551,7 +551,7 @@ def build_parser() -> argparse.ArgumentParser:
     train_runs = entry_actions.add_parser(
         "train",
         allow_abbrev=False,
-        help="Train your ten runs, one for each of the season's seeds",
+        help="Train your method over the season's 10 seeds",
     )
     train_runs.add_argument(
         "path",

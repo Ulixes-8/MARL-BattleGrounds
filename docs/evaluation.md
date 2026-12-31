@@ -108,7 +108,7 @@ team can see.
 nothing to record. A pool can field different
 members in a spawn pair's two games; evaluate each member alone for paired results.
 
-## Cross-Play With New Partners
+## Cross-Play With Unfamiliar Teammates
 
 ```python
 focal = marl_bgs.load_method("RUN/checkpoints/CHECKPOINT_ID")
